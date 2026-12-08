@@ -23,7 +23,7 @@ import com.onyx.android.sdk.pen.data.TouchPointList
  *
  * This view fills the whole screen from (0,0), so screen and view coordinates are the same.
  */
-class InkView(ctx: Context) : View(ctx) {
+class InkView(ctx: Context, private val store: Store) : View(ctx) {
     var question: Bitmap? = null
         set(v) { field = v; refreshScreen() }
 
@@ -167,77 +167,94 @@ class InkView(ctx: Context) : View(ctx) {
     // ---------- Onyx fast pen ----------
 
     private fun toLocal(list: TouchPointList): FloatArray {
-        val pts = list.points
-        val out = FloatArray(pts.size * 2)
-        for (i in pts.indices) {
-            out[i * 2] = pts[i].x - offX
-            out[i * 2 + 1] = pts[i].y - offY
+        val pts = list.points ?: return FloatArray(0)
+        val out = ArrayList<Float>(pts.size * 2)
+        for (p in pts) {
+            if (p == null) continue
+            out += p.x - offX
+            out += p.y - offY
         }
-        return out
+        return out.toFloatArray()
     }
 
+    // The SDK can pass null points and calls these on its own thread: never let one throw.
     private val callback = object : RawInputCallback() {
-        override fun onBeginRawDrawing(b: Boolean, p: TouchPoint) {}
-        override fun onEndRawDrawing(b: Boolean, p: TouchPoint) {}
-        override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint) {}
-        override fun onRawDrawingTouchPointListReceived(list: TouchPointList) {
-            val s = toLocal(list)
-            post { addStroke(s) }
+        override fun onBeginRawDrawing(b: Boolean, p: TouchPoint?) {}
+        override fun onEndRawDrawing(b: Boolean, p: TouchPoint?) {}
+        override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint?) {}
+        override fun onRawDrawingTouchPointListReceived(list: TouchPointList?) {
+            try {
+                val s = toLocal(list ?: return)
+                if (s.isNotEmpty()) post { addStroke(s) }
+            } catch (_: Throwable) {
+            }
         }
 
-        override fun onBeginRawErasing(b: Boolean, p: TouchPoint) {}
-        override fun onEndRawErasing(b: Boolean, p: TouchPoint) {}
-        override fun onRawErasingTouchPointMoveReceived(p: TouchPoint) {}
-        override fun onRawErasingTouchPointListReceived(list: TouchPointList) {
-            val s = toLocal(list)
-            post { eraseAlong(s) }
+        override fun onBeginRawErasing(b: Boolean, p: TouchPoint?) {}
+        override fun onEndRawErasing(b: Boolean, p: TouchPoint?) {}
+        override fun onRawErasingTouchPointMoveReceived(p: TouchPoint?) {}
+        override fun onRawErasingTouchPointListReceived(list: TouchPointList?) {
+            try {
+                val s = toLocal(list ?: return)
+                if (s.isNotEmpty()) post { eraseAlong(s) }
+            } catch (_: Throwable) {
+            }
         }
     }
 
     /**
      * Sets up (or updates) the fast pen for this view's area, minus [exclude] (the toolbar) and a
-     * thin strip at the bottom for the system gesture.
+     * thin strip at the bottom for the system gesture. Same order of calls as the Notable app:
+     * bind the view, set the area, open, enable.
      */
     fun configure(exclude: Rect) {
-        val r = Rect()
-        if (!getGlobalVisibleRect(r) || r.isEmpty) return
+        if (!store.fastPen) {
+            sdk = false
+            return
+        }
+        if (width <= 0 || height <= 0) return
         getLocationOnScreen(loc)
         offX = loc[0]
         offY = loc[1]
-        val ex = mutableListOf(Rect(exclude), Rect(r.left, r.bottom - context.dp(24f), r.right, r.bottom))
+        // The view starts at the top-left of the screen, so view and screen coordinates match.
+        val limit = Rect(0, 0, width, height - context.dp(24f))
+        val ex = Rect(exclude).apply { offset(-offX, -offY) }
         try {
-            val h = helper
+            store.penRunning = true
+            var h = helper
             if (h == null) {
-                val created = TouchHelper.create(this, callback)
-                created.setStrokeWidth(strokeWidthPx)
-                created.setLimitRect(mutableListOf(r), ex)
-                created.openRawDrawing()
-                created.setRawDrawingRenderEnabled(true)
-                created.setRawDrawingEnabled(resumed)
-                helper = created
+                h = TouchHelper.create(this, callback)
+                helper = h
             } else {
                 h.setRawDrawingEnabled(false)
                 h.closeRawDrawing()
-                h.setLimitRect(mutableListOf(r), ex)
-                h.openRawDrawing()
-                h.setRawDrawingRenderEnabled(true)
-                h.setRawDrawingEnabled(resumed)
+                h.bindHostView(this, callback)
             }
+            h.setLimitRect(mutableListOf(limit))
+            h.setExcludeRect(mutableListOf(ex))
+            h.openRawDrawing()
+            try { h.setStrokeWidth(strokeWidthPx) } catch (_: Throwable) {}
+            h.setRawDrawingRenderEnabled(true)
+            h.setRawDrawingEnabled(resumed)
             sdk = true
         } catch (_: Throwable) {
+            try { helper?.closeRawDrawing() } catch (_: Throwable) {}
             helper = null
             sdk = false
+            store.penRunning = false
         }
     }
 
     fun resumeDrawing() {
         resumed = true
+        if (helper != null) store.penRunning = true
         try { helper?.setRawDrawingEnabled(true) } catch (_: Throwable) {}
     }
 
     fun pauseDrawing() {
         resumed = false
         try { helper?.setRawDrawingEnabled(false) } catch (_: Throwable) {}
+        store.penRunning = false
     }
 
     override fun onDetachedFromWindow() {
@@ -248,6 +265,7 @@ class InkView(ctx: Context) : View(ctx) {
         }
         helper = null
         sdk = false
+        store.penRunning = false
         super.onDetachedFromWindow()
     }
 

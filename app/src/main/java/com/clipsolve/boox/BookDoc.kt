@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 
 /**
  * The open book PDF, read-only, rendered with Android's built-in PDF renderer.
- * All access is locked, so the PDF writer can close it, write the file and reopen it safely.
+ * The file is only ever opened for reading; the app never changes or re-saves it.
  */
 object BookDoc {
     lateinit var app: Context
@@ -99,17 +99,6 @@ object BookDoc {
             }
             page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             bmp
-        }
-    }
-
-    /** Runs [block] (which rewrites the book file) with the renderer closed, then reopens it. */
-    fun <T> replace(book: String, block: () -> T): T = synchronized(lock) {
-        val mine = uri == book
-        if (mine) closeLocked()
-        try {
-            block()
-        } finally {
-            if (mine) try { openLocked() } catch (_: Exception) {}
         }
     }
 }

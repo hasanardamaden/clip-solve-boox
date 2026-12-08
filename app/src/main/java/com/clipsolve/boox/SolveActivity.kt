@@ -50,7 +50,7 @@ class SolveActivity : Activity() {
         store = Store(this)
         goFullscreen()
 
-        ink = InkView(this)
+        ink = InkView(this, store)
         status = Status.of(intent.getStringExtra("status"))
 
         val next = button("‹  Next question") { done() }
@@ -62,8 +62,13 @@ class SolveActivity : Activity() {
         }
         val clear = button("Clear") { ink.clear() }
         val bgButton = button("Background") { pickBackground() }
+        // Fast pen = Onyx SDK. If it ever crashes, the app switches it off; this turns it back on.
+        val penButton = button(if (store.fastPen) "Fast pen: on" else "Fast pen: off") {
+            store.fastPen = !store.fastPen
+            recreate()
+        }
 
-        bar = toolbar(next, *statusButtons.values.toTypedArray(), clear, bgButton)
+        bar = toolbar(next, *statusButtons.values.toTypedArray(), clear, bgButton, penButton)
         val barWrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
@@ -146,7 +151,7 @@ class SolveActivity : Activity() {
                         }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 null
             }
             main.post { ink.setBackgroundBitmap(bmp) }

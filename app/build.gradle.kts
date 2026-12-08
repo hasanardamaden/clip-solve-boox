@@ -11,8 +11,8 @@ android {
         applicationId = "com.clipsolve.boox"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // A fixed debug key, so each new build installs over the previous one.
@@ -37,26 +37,35 @@ android {
 
     packaging {
         resources {
-            excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
+            excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "/META-INF/{AL2.0,LGPL2.1}")
         }
         jniLibs {
-            pickFirsts += setOf("**/libc++_shared.so")
+            pickFirsts += setOf("**/*.so")
             useLegacyPackaging = true
         }
     }
 }
 
 dependencies {
-    // Lets the Onyx SDK reach the hidden system APIs it needs (Android 10+).
-    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
-
     // Onyx BOOX pen SDK: same low-latency pen as the built-in Notes app.
-    implementation("com.onyx.android.sdk:onyxsdk-pen:1.4.12") { isTransitive = false }
-    implementation("com.onyx.android.sdk:onyxsdk-base:1.7.7") { isTransitive = false }
-    implementation("com.onyx.android.sdk:onyxsdk-device:1.2.31") { isTransitive = false }
+    // Same versions and exclusions as the Notable app, which runs on current BOOX firmware.
+    implementation("com.onyx.android.sdk:onyxsdk-device:1.3.7") {
+        exclude(group = "com.android.support", module = "support-compat")
+    }
+    implementation("com.onyx.android.sdk:onyxsdk-pen:1.5.9") {
+        exclude(group = "com.android.support", module = "support-compat")
+        exclude(group = "com.android.support", module = "appcompat-v7")
+        exclude(group = "com.onyx.android.sdk", module = "onyxsdk-geometry")
+        exclude(group = "com.tencent", module = "mmkv")
+    }
+    implementation("com.onyx.android.sdk:onyxsdk-base:1.8.10") {
+        exclude(group = "com.android.support", module = "support-compat")
+        exclude(group = "com.android.support", module = "appcompat-v7")
+        exclude(group = "com.tencent", module = "mmkv")
+    }
+    // Lets the Onyx SDK call hidden Android APIs.
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
+    // RxJava 2, which the Onyx SDK runs on.
     implementation("io.reactivex.rxjava2:rxjava:2.2.21")
     implementation("io.reactivex.rxjava2:rxandroid:2.1.1")
-
-    // Writes the question marks into the book PDF as annotations.
-    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }

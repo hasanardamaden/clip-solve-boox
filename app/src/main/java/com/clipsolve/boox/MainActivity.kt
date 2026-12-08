@@ -2,6 +2,8 @@ package com.clipsolve.boox
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -14,12 +16,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
-/** The book screen: read the PDF, draw a box around a question, see the marks. */
+/** The book screen: read the PDF (read-only), draw a box around a question, see the in-app marks. */
 class MainActivity : Activity(), PageView.Listener {
     companion object {
         private const val REQ_BOOK = 1
@@ -28,7 +31,6 @@ class MainActivity : Activity(), PageView.Listener {
     }
 
     private lateinit var store: Store
-    private lateinit var sync: BookSync
     private lateinit var pageView: PageView
     private lateinit var info: TextView
     private lateinit var pageLabel: TextView
@@ -40,20 +42,19 @@ class MainActivity : Activity(), PageView.Listener {
     private var book: String? = null
     private var page = 0
     private var marks = mutableListOf<Mark>()
-    private var syncMsg = ""
+    private var message = ""
     private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         BookDoc.app = applicationContext
         store = Store(this)
-        sync = BookSync(this, store) { msg -> syncMsg = msg; updateInfo() }
         window.decorView.setBackgroundColor(Color.WHITE)
 
         pageLabel = button("– / –") { jumpDialog() }
         val bar = toolbar(
-            button("Open book") { pickPdf(REQ_BOOK, write = true) },
-            button("Background") { pickPdf(REQ_BG, write = false) },
+            button("Open book") { pickPdf(REQ_BOOK) },
+            button("Background") { pickPdf(REQ_BG) },
             button("  ‹  ") { go(-1) },
             pageLabel,
             button("  ›  ") { go(1) },
@@ -78,22 +79,49 @@ class MainActivity : Activity(), PageView.Listener {
 
         val last = store.lastBook
         if (last != null) openBook(last) else updateInfo()
+        showLastCrash()
+    }
+
+    /** If the app crashed last time, show the error once, with a Copy button. */
+    private fun showLastCrash() {
+        val f = File(filesDir, App.CRASH_FILE)
+        if (!f.exists()) return
+        val text = try { f.readText() } catch (_: Exception) { "" }
+        f.delete()
+        if (text.isBlank()) return
+        val body = TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(Color.BLACK)
+            setTextIsSelectable(true)
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+        }
+        val note = if (!store.fastPen) "\n\nThe fast pen was switched off so the app keeps working. You can turn it back on from the solving page." else ""
+        AlertDialog.Builder(this)
+            .setTitle("Clip & Solve closed unexpectedly")
+            .setMessage("Tap Copy and paste this to Claude so it can be fixed.$note")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Clip & Solve crash", text))
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     // ---------- book ----------
 
-    private fun pickPdf(req: Int, write: Boolean) {
+    /** Read-only: the app never writes to or re-saves your PDFs. */
+    private fun pickPdf(req: Int) {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/pdf"
-            var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-            if (write) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            addFlags(flags)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         try {
             startActivityForResult(i, req)
         } catch (_: Exception) {
-            syncMsg = "No file picker found on this device."
+            message = "No file picker found on this device."
             updateInfo()
         }
     }
@@ -104,7 +132,7 @@ class MainActivity : Activity(), PageView.Listener {
         } catch (_: Exception) {
             book = null
             pageView.setPage(null)
-            syncMsg = "Couldn't open the last book. Tap Open book to pick it again."
+            message = "Couldn't open the last book. Tap Open book to pick it again."
             updateInfo()
             return
         }
@@ -112,24 +140,9 @@ class MainActivity : Activity(), PageView.Listener {
         store.lastBook = b
         page = store.lastPage(b).coerceIn(0, maxOf(0, BookDoc.pageCount - 1))
         marks = store.marks(b)
-        syncMsg = ""
+        message = ""
         renderPage()
         updateInfo()
-
-        // Marks already inside the PDF (from before, or another install) are shown too.
-        sync.readFromPdf(b) { fromPdf ->
-            if (book != b || fromPdf == null) return@readFromPdf
-            val local = store.marks(b)
-            val merged = LinkedHashMap<String, Mark>()
-            fromPdf.forEach { merged[it.id] = it }
-            local.forEach { merged[it.id] = it }
-            val pdfCodes = fromPdf.map { PdfMarks.encode(it) }.toSet()
-            val needsWrite = local.any { PdfMarks.encode(it) !in pdfCodes }
-            marks = merged.values.toMutableList()
-            store.saveMarks(b, marks)
-            pageView.marks = marks.filter { it.page == page }
-            if (needsWrite) sync.request(b)
-        }
     }
 
     private fun renderPage() {
@@ -145,7 +158,7 @@ class MainActivity : Activity(), PageView.Listener {
         render.execute {
             val bmp: Bitmap? = try {
                 BookDoc.renderFit(b, p, w, h)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 null
             }
             main.post {
@@ -188,8 +201,8 @@ class MainActivity : Activity(), PageView.Listener {
         val parts = mutableListOf<String>()
         parts += if (b == null) "No book open" else (store.bookName(b) ?: "Book")
         parts += "Background: " + (store.backgroundName ?: "plain grid")
-        if (syncMsg.isNotEmpty()) parts += syncMsg
-        else if (b != null) parts += "Drag a box around a question · tap a marked box to reopen it · swipe sideways to turn pages"
+        if (message.isNotEmpty()) parts += message
+        else if (b != null) parts += "Drag a box around a question · tap a marked box to reopen it · swipe sideways to turn pages · your PDF is never changed"
         info.text = parts.joinToString("  ·  ")
     }
 
@@ -219,13 +232,13 @@ class MainActivity : Activity(), PageView.Listener {
                 )
                 FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 true
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 false
             }
             main.post {
                 busy = false
                 if (!ok) {
-                    syncMsg = "Couldn't cut out that question."
+                    message = "Couldn't cut out that question."
                     updateInfo()
                     return@post
                 }
@@ -248,25 +261,13 @@ class MainActivity : Activity(), PageView.Listener {
         when (requestCode) {
             REQ_BOOK -> {
                 val uri = data.data ?: return
-                var canWrite = true
                 try {
-                    contentResolver.takePersistableUriPermission(
-                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                    )
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } catch (_: Exception) {
-                    canWrite = false
-                    try {
-                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    } catch (_: Exception) {
-                    }
                 }
                 val key = uri.toString()
                 store.setBookName(key, displayName(uri))
                 openBook(key)
-                if (!canWrite) {
-                    syncMsg = "This file can only be read, so marks stay in the app."
-                    updateInfo()
-                }
             }
             REQ_BG -> {
                 val uri = data.data ?: return
@@ -284,7 +285,7 @@ class MainActivity : Activity(), PageView.Listener {
                 val id = data.getStringExtra("id")
                 val status = Status.of(data.getStringExtra("status"))
                 val all = store.marks(b)
-                val before = all.map { PdfMarks.encode(it) }.toSet()
+                val before = all.toSet()
                 if (id != null) all.removeAll { it.id == id }
                 if (status != null) {
                     all += Mark(
@@ -293,20 +294,15 @@ class MainActivity : Activity(), PageView.Listener {
                         data.getFloatExtra("r", 0f), data.getFloatExtra("b", 0f), status,
                     )
                 }
-                if (all.map { PdfMarks.encode(it) }.toSet() == before) return
+                if (all.toSet() == before) return
                 store.saveMarks(b, all)
                 if (b == book) {
                     marks = all
                     pageView.marks = marks.filter { it.page == page }
                 }
-                sync.request(b)
             }
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        sync.flush()
-    }
 }
 

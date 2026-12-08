@@ -36,6 +36,16 @@ class Store(ctx: Context) {
         get() = sp.getString("lastBook", null)
         set(v) = sp.edit().putString("lastBook", v).apply()
 
+    /** Use the Onyx fast pen. Switched off automatically if it ever crashes. */
+    var fastPen: Boolean
+        get() = sp.getBoolean("fastPen", true)
+        set(v) { sp.edit().putBoolean("fastPen", v).commit() }
+
+    /** True while the fast pen is running, so a crash can be blamed on it. */
+    var penRunning: Boolean
+        get() = sp.getBoolean("penRunning", false)
+        set(v) { sp.edit().putBoolean("penRunning", v).commit() }
+
     var background: String?
         get() = sp.getString("background", null)
         set(v) = sp.edit().putString("background", v).apply()
