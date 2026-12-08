@@ -65,6 +65,14 @@
             android:theme="@style/Snap" />
 
         <activity
+            android:name=".NotesActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="com.snapnote.boox.snap"
+            android:theme="@style/Snap" />
+
+        <activity
             android:name=".ProjectionActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:excludeFromRecents="true"

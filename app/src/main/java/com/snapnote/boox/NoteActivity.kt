@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
 
 /**
  * Your clip on top, writing space below. "‹ Back" returns to the app you were in.
- * The note stays until your next snip replaces it.
+ * Every note is saved; "Notes" lists them to reopen or delete.
  */
 class NoteActivity : Activity() {
     companion object {
@@ -34,6 +34,10 @@ class NoteActivity : Activity() {
     }
 
     private lateinit var ink: InkView
+    /** The note shown here (folder name in files/notes). */
+    private lateinit var noteId: String
+    /** Deleted in the Notes list while this screen was underneath: close without saving. */
+    private var gone = false
     private lateinit var store: Store
     private lateinit var tplButton: TextView
     private val exec = Executors.newSingleThreadExecutor()
@@ -46,20 +50,29 @@ class NoteActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        val id = Session.currentId(this)
+        if (id == null) {
+            Toast.makeText(this, "No notes yet: tap the bubble to snip one", Toast.LENGTH_SHORT).show()
+            gone = true
+            finish()
+            return
+        }
+        noteId = id
 
         ink = InkView(this, store)
-        ink.clip = Session.loadClip(this)
-        ink.setStrokes(Session.loadInk(this))
+        ink.clip = Session.loadClip(this, id)
+        ink.setStrokes(Session.loadInk(this, id))
 
         tplButton = button(templateLabel()) { templateMenu() }
         // Fast pen = Onyx SDK. If it ever crashes, the app switches it off; this turns it back on.
         val penButton = button(if (store.fastPen) "Fast pen: on" else "Fast pen: off") {
-            Session.saveInk(this, ink.strokes)
+            save()
             store.fastPen = !store.fastPen
             recreate()
         }
         val bar = toolbar(
             button("‹  Back") { done() },
+            button("Notes") { openNotes() },
             button("Ask AI") { askAi(quick = false) },
             button("Quick AI") { askAi(quick = true) },
             button("Undo") { ink.undo() },
@@ -147,6 +160,7 @@ class NoteActivity : Activity() {
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (gone) return
         if (hasFocus) {
             goFullscreen()
             ink.resumeDrawing()
@@ -202,13 +216,13 @@ class NoteActivity : Activity() {
 
     /** [quick]: Float AI asks in the background instead of opening its window. */
     private fun askAi(quick: Boolean) {
-        val clip = Session.loadClip(this)
+        val clip = Session.loadClip(this, noteId)
         val slices = if (ink.strokes.isEmpty()) 0 else ink.prepareExport()
         if (clip == null && slices == 0) {
             Toast.makeText(this, "Nothing to send yet", Toast.LENGTH_SHORT).show()
             return
         }
-        Session.saveInk(this, ink.strokes)
+        save()
         Toast.makeText(this, if (quick) "Asking Float AI in the background…" else "Sending to Float AI…", Toast.LENGTH_SHORT).show()
         val dir = ShareProvider.dir(this)
         val files = ArrayList<File>()
@@ -284,8 +298,26 @@ class NoteActivity : Activity() {
 
     // ---------- leaving ----------
 
+    private fun save() {
+        if (!gone) Session.saveInk(this, noteId, ink.strokes)
+    }
+
+    /** Thumbnail for the Notes list. */
+    private fun saveThumb() {
+        if (gone) return
+        val b = try { ink.renderThumb(dp(240f)) } catch (_: Throwable) { null } ?: return
+        Session.saveThumb(this, noteId, b)
+    }
+
+    private fun openNotes() {
+        save()
+        startActivity(Intent(this, NotesActivity::class.java))
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
     private fun done() {
-        Session.saveInk(this, ink.strokes)
+        save()
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
@@ -296,13 +328,24 @@ class NoteActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (gone) return
+        if (!Session.exists(this, noteId)) {
+            // Deleted in the Notes list.
+            gone = true
+            ink.pauseDrawing()
+            finish()
+            return
+        }
         goFullscreen()
         ink.resumeDrawing()
     }
 
     override fun onPause() {
-        ink.pauseDrawing()
-        Session.saveInk(this, ink.strokes)
+        if (!gone) {
+            ink.pauseDrawing()
+            save()
+            saveThumb()
+        }
         super.onPause()
     }
 

@@ -233,6 +233,25 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
     }
 
     /** Clears what the fast pen drew on screen (e.g. under a window that was on top). */
+    /**
+     * Small picture of the note's top (cut-out and the start of the writing), [tw] pixels wide,
+     * at most 4:3 tall, for the Notes list. Null before the first layout.
+     */
+    fun renderThumb(tw: Int): Bitmap? {
+        if (width <= 0 || height <= 0 || tw <= 0) return null
+        prepareExport()
+        val h = min(min(exportH.toFloat(), exportBottom - exportTop), width * 4f / 3f).coerceAtLeast(1f)
+        val s = tw.toFloat() / width
+        val b = Bitmap.createBitmap(tw, max(1, (h * s).toInt()), Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(Color.WHITE)
+        c.scale(s, s)
+        drawPaper(c, exportTop, h.toInt(), breaks = false)
+        c.translate(0f, -exportTop)
+        for (st in strokes) drawStroke(c, st)
+        return b
+    }
+
     fun redraw() = refreshScreen()
 
     private fun drawStroke(c: Canvas, s: FloatArray) {

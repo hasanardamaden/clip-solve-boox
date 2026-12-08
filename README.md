@@ -8,7 +8,8 @@ A floating bubble for Onyx BOOX: tap it, cut out part of the screen, and write u
 4. **Template**: pick any PDF (lined, grid…) as the writing paper; every page uses it. It's copied into the app and remembered; multi-page PDFs let you choose the page.
 5. **Ask AI** sends two kinds of pictures to Float AI: the original cut-out, and your whole note (cut-out, paper and writing; one picture per screen of note). Float AI pastes them into Gemini with the prompt chosen in its Settings → *Pictures shared to Float AI*, and sends it if that prompt sends automatically. Without Float AI you can pick any app to share to.
    **Quick AI** does the same in the background: Float AI's window stays closed (its bubble starts if it isn't running), the prompt is always sent, and the AI bubble shows ✓ with a preview when the answer is ready.
-6. **‹ Back** returns to the app you were in. The note stays (hold the bubble to reopen it) until your next snip replaces it.
+6. **‹ Back** returns to the app you were in. Every note is saved; a new snip starts a new note. Hold the bubble to reopen the last one.
+7. **Notes** (note toolbar, or *Saved notes* on the setup screen) lists all saved notes, newest first. Tap one to continue it. To delete: **Select** (or hold a note), tick them (or **Select all**), **Delete**.
 
 ## Setup on the BOOX
 

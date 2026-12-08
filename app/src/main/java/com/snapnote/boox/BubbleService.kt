@@ -200,6 +200,10 @@ class BubbleService : Service() {
     }
 
     private fun openNote() {
+        if (Session.currentId(this) == null) {
+            Toast.makeText(this, "No notes yet: tap the bubble to snip one", Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
             startActivity(
                 Intent(this, NoteActivity::class.java)

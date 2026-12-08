@@ -34,6 +34,11 @@ class Store(ctx: Context) {
         get() = sp.getString("templateName", null)
         set(v) = sp.edit().putString("templateName", v).apply()
 
+    /** The note that's open (or was open last): its folder name in files/notes. */
+    var currentNote: String?
+        get() = sp.getString("currentNote", null)
+        set(v) { sp.edit().putString("currentNote", v).commit() }
+
     /** Which page of the template PDF is used (0-based). */
     var templatePage: Int
         get() = sp.getInt("templatePage", 0)

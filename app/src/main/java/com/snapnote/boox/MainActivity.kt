@@ -70,7 +70,8 @@ class MainActivity : Activity() {
         add(label(
             "• Tap the bubble: screenshot → drag a box around what you need → write under it.\n" +
                 "• The first tap asks to start screen capture: tap “Start now”. It asks again only after the bubble was off or the screen locked. Only the part you cut out is kept.\n" +
-                "• ‹ Back returns to the app you were in. Your note stays until the next snip replaces it.\n" +
+                "• ‹ Back returns to the app you were in. Every note is saved; a new snip starts a new note.\n" +
+                "• Notes (in the note's toolbar, or below): all saved notes. Tap one to continue it. To delete: Select (or hold a note), tick them, Delete.\n" +
                 "• Ask AI: sends the cut-out and your whole note (with your writing) to Float AI, which adds the prompt chosen in its Settings → “Pictures shared to Float AI”.\n" +
                 "• Quick AI: the same, but in the background: Float AI's window stays closed (its bubble starts if needed) and shows ✓ when the answer is ready.\n" +
                 "• Hold the bubble: reopen your last note. Drag it to move it.\n" +
@@ -81,9 +82,17 @@ class MainActivity : Activity() {
             15f,
         ))
         add(button("Open last note") {
-            open(Intent(this, NoteActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            if (Session.currentId(this) == null) {
+                Toast.makeText(this, "No notes yet: tap the bubble to snip one", Toast.LENGTH_SHORT).show()
+            } else {
+                open(Intent(this, NoteActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            }
         }, 20f)
+        add(button("Saved notes") {
+            open(Intent(this, NotesActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        })
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(Color.WHITE)
