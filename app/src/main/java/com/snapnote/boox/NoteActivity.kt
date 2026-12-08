@@ -29,6 +29,8 @@ class NoteActivity : Activity() {
     companion object {
         private const val REQ_PDF = 10
         private const val FLOAT_AI = "com.floatai.app"
+        /** Float AI: ask in the background (its window stays hidden; its bubble shows ✓ when answered). */
+        private const val FLOAT_AI_QUICK = "com.floatai.app.extra.QUICK"
     }
 
     private lateinit var ink: InkView
@@ -58,7 +60,8 @@ class NoteActivity : Activity() {
         }
         val bar = toolbar(
             button("‹  Back") { done() },
-            button("Ask AI") { askAi() },
+            button("Ask AI") { askAi(quick = false) },
+            button("Quick AI") { askAi(quick = true) },
             button("Undo") { ink.undo() },
             button("Clear") { ink.clear() },
             tplButton,
@@ -197,7 +200,8 @@ class NoteActivity : Activity() {
 
     // ---------- Ask AI: send the cut-out and the whole note to Float AI ----------
 
-    private fun askAi() {
+    /** [quick]: Float AI asks in the background instead of opening its window. */
+    private fun askAi(quick: Boolean) {
         val clip = Session.loadClip(this)
         val slices = if (ink.strokes.isEmpty()) 0 else ink.prepareExport()
         if (clip == null && slices == 0) {
@@ -205,33 +209,33 @@ class NoteActivity : Activity() {
             return
         }
         Session.saveInk(this, ink.strokes)
-        Toast.makeText(this, "Sending to Float AI…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (quick) "Asking Float AI in the background…" else "Sending to Float AI…", Toast.LENGTH_SHORT).show()
         val dir = ShareProvider.dir(this)
         val files = ArrayList<File>()
         bg {
             dir.listFiles()?.forEach { it.delete() }
             // 1: the cut-out as it was snipped.
             if (clip != null) savePng(clip, File(dir, "1-snip.png"))?.let { files += it }
-            main.post { exportSlice(0, slices, dir, files) }
+            main.post { exportSlice(0, slices, dir, files, quick) }
         }
     }
 
     /** 2, 3…: the note (cut-out, paper and writing), one image per screen, made one at a time. */
-    private fun exportSlice(i: Int, n: Int, dir: File, files: ArrayList<File>) {
+    private fun exportSlice(i: Int, n: Int, dir: File, files: ArrayList<File>, quick: Boolean) {
         if (isDestroyed) return
         if (i >= n) {
-            send(files)
+            send(files, quick)
             return
         }
         val b = try { ink.renderExport(i) } catch (_: Throwable) { null }
         if (b == null) {
-            send(files)
+            send(files, quick)
             return
         }
         bg {
             savePng(b, File(dir, "${i + 2}-note${if (n > 1) "-part${i + 1}" else ""}.png"))?.let { files += it }
             b.recycle()
-            main.post { exportSlice(i + 1, n, dir, files) }
+            main.post { exportSlice(i + 1, n, dir, files, quick) }
         }
     }
 
@@ -242,7 +246,7 @@ class NoteActivity : Activity() {
         null
     }
 
-    private fun send(files: List<File>) {
+    private fun send(files: List<File>, quick: Boolean) {
         if (files.isEmpty()) {
             Toast.makeText(this, "Couldn't make the images", Toast.LENGTH_SHORT).show()
             return
@@ -255,7 +259,7 @@ class NoteActivity : Activity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent(share).setPackage(FLOAT_AI))
+            startActivity(Intent(share).setPackage(FLOAT_AI).putExtra(FLOAT_AI_QUICK, quick))
         } catch (_: ActivityNotFoundException) {
             // Float AI missing or too old: let the user pick an app.
             Toast.makeText(this, "Float AI (new version) isn't installed: pick an app", Toast.LENGTH_LONG).show()

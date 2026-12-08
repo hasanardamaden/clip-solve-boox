@@ -72,6 +72,7 @@ class MainActivity : Activity() {
                 "• The first tap asks to start screen capture: tap “Start now”. It asks again only after the bubble was off or the screen locked. Only the part you cut out is kept.\n" +
                 "• ‹ Back returns to the app you were in. Your note stays until the next snip replaces it.\n" +
                 "• Ask AI: sends the cut-out and your whole note (with your writing) to Float AI, which adds the prompt chosen in its Settings → “Pictures shared to Float AI”.\n" +
+                "• Quick AI: the same, but in the background: Float AI's window stays closed (its bubble starts if needed) and shows ✓ when the answer is ready.\n" +
                 "• Hold the bubble: reopen your last note. Drag it to move it.\n" +
                 "• Swipe with your finger to scroll down; at the end a new page is added. The pen only writes.\n" +
                 "• Template: pick any PDF (lined, grid…) as the writing paper. Every page uses it. It's remembered.\n" +
