@@ -2,7 +2,10 @@ package com.snapnote.boox
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
@@ -14,6 +17,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
 /**
@@ -23,6 +28,7 @@ import java.util.concurrent.Executors
 class NoteActivity : Activity() {
     companion object {
         private const val REQ_PDF = 10
+        private const val FLOAT_AI = "com.floatai.app"
     }
 
     private lateinit var ink: InkView
@@ -52,6 +58,7 @@ class NoteActivity : Activity() {
         }
         val bar = toolbar(
             button("‹  Back") { done() },
+            button("Ask AI") { askAi() },
             button("Undo") { ink.undo() },
             button("Clear") { ink.clear() },
             tplButton,
@@ -131,11 +138,18 @@ class NoteActivity : Activity() {
             .show()
     }
 
+    /**
+     * Another window on top took the focus (Float AI's window, a menu, the notification shade):
+     * pause the fast pen so writing there doesn't land in the note; resume when it's back.
+     */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             goFullscreen()
             ink.resumeDrawing()
+            ink.redraw()
+        } else {
+            ink.pauseDrawing()
         }
     }
 
@@ -178,6 +192,74 @@ class NoteActivity : Activity() {
                     Toast.makeText(this, "Couldn't open that PDF", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    // ---------- Ask AI: send the cut-out and the whole note to Float AI ----------
+
+    private fun askAi() {
+        val clip = Session.loadClip(this)
+        val slices = if (ink.strokes.isEmpty()) 0 else ink.prepareExport()
+        if (clip == null && slices == 0) {
+            Toast.makeText(this, "Nothing to send yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Session.saveInk(this, ink.strokes)
+        Toast.makeText(this, "Sending to Float AI…", Toast.LENGTH_SHORT).show()
+        val dir = ShareProvider.dir(this)
+        val files = ArrayList<File>()
+        bg {
+            dir.listFiles()?.forEach { it.delete() }
+            // 1: the cut-out as it was snipped.
+            if (clip != null) savePng(clip, File(dir, "1-snip.png"))?.let { files += it }
+            main.post { exportSlice(0, slices, dir, files) }
+        }
+    }
+
+    /** 2, 3…: the note (cut-out, paper and writing), one image per screen, made one at a time. */
+    private fun exportSlice(i: Int, n: Int, dir: File, files: ArrayList<File>) {
+        if (isDestroyed) return
+        if (i >= n) {
+            send(files)
+            return
+        }
+        val b = try { ink.renderExport(i) } catch (_: Throwable) { null }
+        if (b == null) {
+            send(files)
+            return
+        }
+        bg {
+            savePng(b, File(dir, "${i + 2}-note${if (n > 1) "-part${i + 1}" else ""}.png"))?.let { files += it }
+            b.recycle()
+            main.post { exportSlice(i + 1, n, dir, files) }
+        }
+    }
+
+    private fun savePng(b: Bitmap, f: File): File? = try {
+        FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        f
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun send(files: List<File>) {
+        if (files.isEmpty()) {
+            Toast.makeText(this, "Couldn't make the images", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uris = ArrayList(files.map { ShareProvider.uriFor(it) })
+        val share = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/png"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            clipData = ClipData.newRawUri("", uris[0]).also { cd -> uris.drop(1).forEach { cd.addItem(ClipData.Item(it)) } }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent(share).setPackage(FLOAT_AI))
+        } catch (_: ActivityNotFoundException) {
+            // Float AI missing or too old: let the user pick an app.
+            Toast.makeText(this, "Float AI (new version) isn't installed: pick an app", Toast.LENGTH_LONG).show()
+            try { startActivity(Intent.createChooser(share, "Send to")) } catch (_: Exception) {}
         }
     }
 

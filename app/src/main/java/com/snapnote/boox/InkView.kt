@@ -154,40 +154,86 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         c.drawColor(Color.WHITE)
+        drawPaper(c, scroll, height, breaks = true)
+        ink?.let { c.drawBitmap(it, 0f, 0f, null) }
+    }
+
+    /** The template pages (and page breaks) and the clip, with document y [top] at canvas y 0. */
+    private fun drawPaper(c: Canvas, top: Float, h: Int, breaks: Boolean) {
         val ph = pageH()
-        val top = blankTop - scroll // screen y of the first writing page
-        // First page that reaches the screen.
-        val first = max(0, ((0f - top) / ph).toInt())
+        val pageTop = blankTop - top // canvas y of the first writing page
+        // First page that reaches the canvas.
+        val first = max(0, ((0f - pageTop) / ph).toInt())
         val t = template
         if (t != null && t.height > 0) {
             c.save()
-            c.clipRect(0f, max(0f, top), width.toFloat(), height.toFloat())
+            c.clipRect(0f, max(0f, pageTop), width.toFloat(), h.toFloat())
             var k = first
             while (k < pages) {
-                val y = top + k * ph
-                if (y > height) break
+                val y = pageTop + k * ph
+                if (y > h) break
                 c.drawBitmap(t, 0f, y, null)
                 k++
             }
             c.restore()
         }
-        var k = max(1, first)
-        while (k < pages) {
-            val y = top + k * ph
-            if (y > height) break
-            if (y >= 0) c.drawLine(0f, y, width.toFloat(), y, pageBreak)
-            k++
+        if (breaks) {
+            var k = max(1, first)
+            while (k < pages) {
+                val y = pageTop + k * ph
+                if (y > h) break
+                if (y >= 0) c.drawLine(0f, y, width.toFloat(), y, pageBreak)
+                k++
+            }
         }
         clip?.let {
             clipOnScreen.set(clipRect)
-            clipOnScreen.offset(0f, -scroll)
-            if (clipOnScreen.bottom > 0) {
+            clipOnScreen.offset(0f, -top)
+            if (clipOnScreen.bottom > 0 && clipOnScreen.top < h) {
                 c.drawBitmap(it, null, clipOnScreen, smooth)
                 c.drawRect(clipOnScreen.left - 1, clipOnScreen.top - 1, clipOnScreen.right + 1, clipOnScreen.bottom + 1, frame)
             }
         }
-        ink?.let { c.drawBitmap(it, 0f, 0f, null) }
     }
+
+    // ---------- export (Ask AI) ----------
+
+    private var exportTop = 0f
+    private var exportH = 1
+    private var exportBottom = 0f
+
+    /**
+     * Fixes how the note is cut into images: screen-sized slices from the top down to the last
+     * stroke (at most 8). Returns how many.
+     */
+    fun prepareExport(): Int {
+        if (width <= 0 || height <= 0) return 0
+        var bottom = if (clip != null) clipRect.bottom else blankTop
+        for (s in strokes) {
+            var i = 1
+            while (i < s.size) { if (s[i] > bottom) bottom = s[i]; i += 2 }
+        }
+        exportTop = topInset.toFloat()
+        exportBottom = bottom + 2 * margin
+        exportH = max(1, height - topInset)
+        return min(8, max(1, ceil((exportBottom - exportTop) / exportH).toInt()))
+    }
+
+    /** Slice [i] as an image: paper, clip and all the writing. */
+    fun renderExport(i: Int): Bitmap {
+        val y0 = exportTop + i * exportH
+        val h = max(1, min(exportH.toFloat(), exportBottom - y0).toInt())
+        val b = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(Color.WHITE)
+        drawPaper(c, y0, h, breaks = false)
+        c.translate(0f, -y0)
+        for (s in strokes) drawStroke(c, s)
+        return b
+    }
+
+    /** Clears what the fast pen drew on screen (e.g. under a window that was on top). */
+    fun redraw() = refreshScreen()
 
     private fun drawStroke(c: Canvas, s: FloatArray) {
         if (s.size < 2) return
@@ -371,7 +417,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         override fun onRawDrawingTouchPointListReceived(list: TouchPointList?) {
             try {
                 val s = toLocal(list ?: return)
-                if (s.isNotEmpty()) post { addStroke(s) }
+                if (s.isNotEmpty()) post { if (resumed) addStroke(s) }
             } catch (_: Throwable) {
             }
         }
@@ -382,7 +428,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         override fun onRawErasingTouchPointListReceived(list: TouchPointList?) {
             try {
                 val s = toLocal(list ?: return)
-                if (s.isNotEmpty()) post { eraseAlong(s) }
+                if (s.isNotEmpty()) post { if (resumed) eraseAlong(s) }
             } catch (_: Throwable) {
             }
         }

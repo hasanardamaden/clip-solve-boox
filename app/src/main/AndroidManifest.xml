@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
+    <!-- "Ask AI" sends the note to Float AI. -->
+    <queries>
+        <package android:name="com.floatai.app" />
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"
@@ -72,6 +77,13 @@
             android:name=".BubbleService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Lends the "Ask AI" images to Float AI. -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.snapnote.boox.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Quick settings tile: bubble on/off. -->
         <service
