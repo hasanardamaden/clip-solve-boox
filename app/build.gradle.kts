@@ -64,7 +64,7 @@ dependencies {
         exclude(group = "com.tencent", module = "mmkv")
     }
     // Lets the Onyx SDK call hidden Android APIs.
-    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     // RxJava 2, which the Onyx SDK runs on.
     implementation("io.reactivex.rxjava2:rxjava:2.2.21")
     implementation("io.reactivex.rxjava2:rxandroid:2.1.1")

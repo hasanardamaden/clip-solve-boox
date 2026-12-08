@@ -16,7 +16,7 @@ class App : Application() {
         // Must run before any Onyx SDK class loads, or the pen SDK silently gets no events.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
-                HiddenApiBypass.setHiddenApiExemptions("")
+                HiddenApiBypass.addHiddenApiExemptions("")
             } catch (_: Throwable) {
             }
         }
