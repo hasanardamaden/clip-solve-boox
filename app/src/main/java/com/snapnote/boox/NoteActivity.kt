@@ -258,11 +258,22 @@ class NoteActivity : Activity() {
             clipData = ClipData.newRawUri("", uris[0]).also { cd -> uris.drop(1).forEach { cd.addItem(ClipData.Item(it)) } }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        // Float AI reads this; other apps ignore it. Also kept for the fallback list below,
+        // so picking Float AI there still asks in the background.
+        share.putExtra(FLOAT_AI_QUICK, quick)
         try {
-            startActivity(Intent(share).setPackage(FLOAT_AI).putExtra(FLOAT_AI_QUICK, quick))
-        } catch (_: ActivityNotFoundException) {
-            // Float AI missing or too old: let the user pick an app.
-            Toast.makeText(this, "Float AI (new version) isn't installed: pick an app", Toast.LENGTH_LONG).show()
+            // Straight to Float AI's share screen.
+            startActivity(Intent(share).setClassName(FLOAT_AI, "$FLOAT_AI.ShareActivity"))
+        } catch (e: Exception) {
+            // Float AI missing, too old, or frozen by BOOX (frozen apps can't be opened directly,
+            // but the system's "send to" list can still reach them).
+            val why = if (e is ActivityNotFoundException) "not found" else e.javaClass.simpleName
+            Toast.makeText(
+                this,
+                "Couldn't open Float AI directly ($why). Pick Float AI in the list. " +
+                    "If BOOX freezes it, turn freezing off for Float AI.",
+                Toast.LENGTH_LONG,
+            ).show()
             try { startActivity(Intent.createChooser(share, "Send to")) } catch (_: Exception) {}
         }
     }

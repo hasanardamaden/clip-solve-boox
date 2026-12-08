@@ -77,7 +77,7 @@ class MainActivity : Activity() {
                 "• Swipe with your finger to scroll down; at the end a new page is added. The pen only writes.\n" +
                 "• Template: pick any PDF (lined, grid…) as the writing paper. Every page uses it. It's remembered.\n" +
                 "• The pen's eraser end erases strokes. Undo / Clear are in the toolbar.\n" +
-                "• If the bubble disappears on its own, turn off app freezing for Snap Note in the BOOX app settings.",
+                "• If the bubble disappears on its own, turn off app freezing for Snap Note in the BOOX app settings. Do the same for Float AI, so Ask AI / Quick AI can reach it directly.",
             15f,
         ))
         add(button("Open last note") {
