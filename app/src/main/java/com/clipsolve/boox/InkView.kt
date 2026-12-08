@@ -221,11 +221,13 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         val ex = Rect(exclude).apply { offset(-offX, -offY) }
         try {
             store.penRunning = true
-            var h = helper
-            if (h == null) {
+            val existing = helper
+            val h: TouchHelper
+            if (existing == null) {
                 h = TouchHelper.create(this, callback)
                 helper = h
             } else {
+                h = existing
                 h.setRawDrawingEnabled(false)
                 h.closeRawDrawing()
                 h.bindHostView(this, callback)
