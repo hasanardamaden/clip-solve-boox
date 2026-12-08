@@ -10,14 +10,14 @@ A floating bubble for Onyx BOOX: tap it, cut out part of the screen, and write u
 
 ## Setup on the BOOX
 
-1. Install `SnapNote.apk` from the newest build on the **Releases** page.
-2. Open Snap Note → **Open Accessibility settings** → turn on **Snap Note bubble**. It hosts the bubble and takes the screenshot. It reads nothing else from the screen.
-   - Greyed out / "Restricted setting" (Android 13+): App info → ⋮ → **Allow restricted settings**, then retry.
+1. Install `SnapNote.apk` from the newest build on the **Releases** page (installs over older versions).
+2. Open Snap Note → **Allow display over other apps** → switch it on for Snap Note.
 3. Add the **Snap bubble** quick tile (the app's **Add quick tile** button on Android 13+, otherwise edit your quick settings). If your control center has no spot for it, the app's **Bubble: on/off** button does the same.
-4. If the bubble vanishes on its own, turn off app freezing / allow background running for Snap Note in the BOOX app settings.
+4. First tap on the bubble: Android asks to start screen capture → **Start now**. It asks again only after the bubble was switched off or the screen locked. Only the part you cut out is kept.
+5. If the bubble vanishes on its own, turn off app freezing / allow background running for Snap Note in the BOOX app settings.
 
-Android 11+ takes screenshots directly. Android 9–10 asks once to allow screen recording, and the bubble reuses that permission until you switch it off.
+No Accessibility permission is needed.
 
 ## Tech
 
-Kotlin, plain Android views, minSdk 28. Accessibility overlay + `takeScreenshot` (MediaProjection on Android 9–10). Fast pen via the Onyx SDK (`onyxsdk-pen` 1.5.9 `TouchHelper`), with plain touch drawing as a fallback; if the fast pen ever crashes it switches itself off ("Fast pen: off" in the toolbar turns it back on). Templates are rendered with Android's `PdfRenderer`. Each push builds the APK on GitHub Actions and publishes it as a release.
+Kotlin, plain Android views, minSdk 28, targetSdk 33 (so Android 14+ doesn't ask for screen capture before every snip). The bubble is a `TYPE_APPLICATION_OVERLAY` window owned by a foreground service; screenshots come from a `MediaProjection` screen mirror that keeps only its newest frame. Fast pen via the Onyx SDK (`onyxsdk-pen` 1.5.9 `TouchHelper`), with plain touch drawing as a fallback; if the fast pen ever crashes it switches itself off ("Fast pen: off" in the toolbar turns it back on). Templates are rendered with Android's `PdfRenderer`. Each push builds the APK on GitHub Actions and publishes it as a release.

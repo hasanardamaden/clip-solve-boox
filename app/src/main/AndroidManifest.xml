@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only used on Android 9-10, where screenshots need screen recording. -->
+    <!-- The floating bubble. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Keeps the bubble running, with screen capture for the snips. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
@@ -43,24 +45,17 @@
 
         <activity
             android:name=".ProjectionActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:excludeFromRecents="true"
             android:exported="false"
             android:taskAffinity="com.snapnote.boox.consent"
             android:theme="@style/Snap.Transparent" />
 
-        <!-- Hosts the floating bubble and takes the screenshots. -->
+        <!-- Shows the floating bubble and takes the screenshots. -->
         <service
-            android:name=".SnapService"
-            android:exported="true"
-            android:label="@string/service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/snap_service" />
-        </service>
+            android:name=".BubbleService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- Quick settings tile: bubble on/off. -->
         <service
@@ -77,9 +72,5 @@
                 android:value="true" />
         </service>
 
-        <service
-            android:name=".ProjectionService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

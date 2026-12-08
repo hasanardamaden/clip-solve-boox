@@ -10,9 +10,10 @@ android {
     defaultConfig {
         applicationId = "com.snapnote.boox"
         minSdk = 28
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // 33, not 34: on Android 14+ apps targeting 34 must ask for screen capture before every snip.
+        targetSdk = 33
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // A fixed debug key, so each new build installs over the previous one.

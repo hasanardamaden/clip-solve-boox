@@ -8,7 +8,7 @@ class Store(ctx: Context) {
 
     /** Bubble switched on (quick tile or the app's button). */
     var bubbleOn: Boolean
-        get() = sp.getBoolean("bubbleOn", true)
+        get() = sp.getBoolean("bubbleOn", false)
         set(v) = sp.edit().putBoolean("bubbleOn", v).apply()
 
     /** Where you last left the bubble (-1 = not moved yet). */

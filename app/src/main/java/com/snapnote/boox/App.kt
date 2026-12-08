@@ -35,12 +35,12 @@ class App : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) {
                 started++
-                SnapService.instance?.refreshBubble()
+                BubbleService.instance?.refreshBubble()
             }
 
             override fun onActivityStopped(a: Activity) {
                 started = maxOf(0, started - 1)
-                SnapService.instance?.refreshBubble()
+                BubbleService.instance?.refreshBubble()
             }
 
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
@@ -91,5 +91,5 @@ class App : Application() {
 }
 
 object BuildInfo {
-    const val VERSION = "1.0"
+    const val VERSION = "1.1"
 }

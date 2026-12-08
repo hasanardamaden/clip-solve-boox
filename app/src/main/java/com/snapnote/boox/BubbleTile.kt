@@ -5,10 +5,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/** Quick settings tile: switches the bubble on and off. Opens setup if the bubble service isn't on yet. */
+/** Quick settings tile: switches the bubble on and off. Opens setup if the overlay permission is missing. */
 class BubbleTile : TileService() {
     companion object {
         fun update(ctx: Context) {
@@ -26,26 +27,23 @@ class BubbleTile : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val svc = SnapService.instance
-        if (svc == null) {
+        if (!Settings.canDrawOverlays(this)) {
             openSetup()
             return
         }
-        val store = Store(this)
-        store.bubbleOn = !store.bubbleOn
-        svc.refreshBubble()
+        if (Store(this).bubbleOn && BubbleService.instance != null) BubbleService.stop(this) else BubbleService.start(this)
         render()
     }
 
     private fun render() {
         val t = qsTile ?: return
-        val running = SnapService.instance != null
-        val on = running && Store(this).bubbleOn
+        val allowed = Settings.canDrawOverlays(this)
+        val on = allowed && Store(this).bubbleOn
         t.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         t.label = getString(R.string.tile_label)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             t.subtitle = when {
-                !running -> "Tap to set up"
+                !allowed -> "Tap to set up"
                 on -> "On"
                 else -> "Off"
             }

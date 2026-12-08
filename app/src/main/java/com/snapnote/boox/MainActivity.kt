@@ -19,7 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 
-/** Setup and status: switch on the bubble service, add the quick tile, bubble on/off. */
+/** Setup and status: overlay permission, quick tile, bubble on/off. */
 class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var status: TextView
@@ -43,13 +43,9 @@ class MainActivity : Activity() {
         status = label("", 17f, bold = true)
         add(status)
 
-        add(label("1. Turn on “Snap Note bubble” in Accessibility. It shows the bubble and takes the screenshot when you tap it.", 16f), 20f)
-        add(button("Open Accessibility settings") {
-            open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
-        add(label("Greyed out or “Restricted setting”? Open App info, tap ⋮ (top right) → “Allow restricted settings”, then try again.", 14f))
-        add(button("App info") {
-            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        add(label("1. Allow Snap Note to display over other apps, so the bubble can float over them.", 16f), 20f)
+        add(button("Allow display over other apps") {
+            open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         })
 
         add(label("2. Add the “Snap bubble” quick tile to switch the bubble on and off.", 16f), 20f)
@@ -60,9 +56,11 @@ class MainActivity : Activity() {
         }
         add(label("No tile spot in your control center? Use this button instead:", 14f))
         bubbleButton = button("") {
-            store.bubbleOn = !store.bubbleOn
-            SnapService.instance?.refreshBubble()
-            BubbleTile.update(this)
+            when {
+                !Settings.canDrawOverlays(this) -> Toast.makeText(this, "Do step 1 first", Toast.LENGTH_SHORT).show()
+                store.bubbleOn && BubbleService.instance != null -> BubbleService.stop(this)
+                else -> BubbleService.start(this)
+            }
             refresh()
         }
         add(bubbleButton)
@@ -70,6 +68,7 @@ class MainActivity : Activity() {
         add(label("Using it", 18f, bold = true), 24f)
         add(label(
             "• Tap the bubble: screenshot → drag a box around what you need → write under it.\n" +
+                "• The first tap asks to start screen capture: tap “Start now”. It asks again only after the bubble was off or the screen locked. Only the part you cut out is kept.\n" +
                 "• ‹ Back returns to the app you were in. Your note stays until the next snip replaces it.\n" +
                 "• Hold the bubble: reopen your last note. Drag it to move it.\n" +
                 "• Template: pick any PDF (lined, grid…) as the writing paper. It's remembered.\n" +
@@ -94,10 +93,11 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        val running = SnapService.instance != null
-        status.text = if (running) "✓ Bubble service is on" else "✗ Bubble service is off: do step 1"
-        bubbleButton.text = if (store.bubbleOn) "Bubble: on  (tap to switch off)" else "Bubble: off  (tap to switch on)"
-        bubbleButton.setOn(store.bubbleOn)
+        val allowed = Settings.canDrawOverlays(this)
+        status.text = if (allowed) "✓ Ready: switch the bubble on with the tile or the button below" else "✗ Do step 1 first"
+        val on = allowed && store.bubbleOn
+        bubbleButton.text = if (on) "Bubble: on  (tap to switch off)" else "Bubble: off  (tap to switch on)"
+        bubbleButton.setOn(on)
     }
 
     private fun open(i: Intent) {

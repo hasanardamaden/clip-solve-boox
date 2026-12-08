@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Snap Note</string>
-    <string name="service_label">Snap Note bubble</string>
     <string name="tile_label">Snap bubble</string>
-    <string name="service_desc">Shows the Snap Note bubble over other apps and takes a screenshot when you tap it, so you can cut out a part and write under it. Nothing is read or sent anywhere.</string>
 </resources>
