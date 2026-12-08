@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Snap Note: a page with a cut-out on top and writing lines below. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- bubble -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37,28h34a4,4 0,0 1,4 4v44a4,4 0,0 1,-4 4h-34a4,4 0,0 1,-4 -4v-44a4,4 0,0 1,4 -4z"
+        android:strokeWidth="3"
+        android:strokeColor="#000000" />
     <path
         android:fillColor="#000000"
-        android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
-    <!-- crop marks -->
+        android:pathData="M39,34h30v14h-30z" />
     <path
-        android:pathData="M47,38v23h23M38,47h23v23"
-        android:strokeWidth="4"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="square" />
+        android:pathData="M39,57h30M39,65h30M39,73h20"
+        android:strokeWidth="2.5"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round" />
 </vector>

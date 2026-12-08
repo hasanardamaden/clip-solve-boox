@@ -2,10 +2,10 @@
 
 A floating bubble for Onyx BOOX: tap it, cut out part of the screen, and write under it with the fast BOOX pen.
 
-1. **Quick tile "Snap bubble"** switches the bubble on/off.
+1. **Quick tile "Snap bubble"** switches the bubble on/off (no screen opens). The **Snap bubble** app icon does the same, for control centers that only take apps.
 2. **Tap the bubble**: screenshot → drag a box around what you need.
-3. **Note page**: your cut-out on top, writing space below. Fast Onyx pen; eraser end erases; Undo / Clear.
-4. **Template**: pick any PDF (lined, grid…) as the writing paper. It's copied into the app and remembered; multi-page PDFs let you choose the page.
+3. **Note**: your cut-out on top, writing pages below. Swipe with a finger to scroll; reaching the end adds a new page. Fast Onyx pen; eraser end erases; Undo / Clear.
+4. **Template**: pick any PDF (lined, grid…) as the writing paper; every page uses it. It's copied into the app and remembered; multi-page PDFs let you choose the page.
 5. **‹ Back** returns to the app you were in. The note stays (hold the bubble to reopen it) until your next snip replaces it.
 
 ## Setup on the BOOX

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -15,33 +16,46 @@ import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
 import com.onyx.android.sdk.pen.data.TouchPointList
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The note page: your clip at the top, the writing space under it (on your template PDF if you
- * picked one), and your ink. You can also write over the clip.
+ * The note: your clip at the top, then writing pages (your template PDF page, repeated) that go
+ * on as far as you scroll. Swipe with a finger to scroll; reaching the end adds a new page.
+ * The pen writes everywhere, also over the clip.
  *
  * On a BOOX the pen goes through the Onyx SDK, so writing is as fast as in the Notes app.
- * The eraser end of the pen removes whole strokes. Without the SDK (not a BOOX) it falls back to
- * normal touch drawing.
+ * The eraser end of the pen removes whole strokes. Without the SDK the pen draws through normal
+ * touch events (fingers always scroll).
  *
- * This view fills the whole screen from (0,0), so screen and view coordinates are the same.
+ * Strokes are stored in document coordinates: screen y + [scroll]. The view fills the screen
+ * from (0,0), so screen and view coordinates are the same.
  */
 @SuppressLint("ViewConstructor")
 class InkView(ctx: Context, private val store: Store) : View(ctx) {
     var clip: Bitmap? = null
-        set(v) { field = v; layoutClip(); refreshScreen() }
+        set(v) { field = v; layoutClip(); ensurePages(); redrawInk(); refreshScreen() }
 
-    /** One template page, already scaled to this view's width; repeated down the writing space. */
+    /** One template page, already scaled to this view's width; one per writing page. */
     var template: Bitmap? = null
-        set(v) { field = v; refreshScreen() }
+        set(v) { field = v; ensurePages(); redrawInk(); refreshScreen() }
 
     /** Height of the toolbar that sits over the top of this view. */
     var topInset = 0
-        set(v) { field = v; layoutClip(); invalidate() }
+        set(v) { field = v; layoutClip(); ensurePages(); redrawInk(); invalidate() }
 
+    /** Clip position in document coordinates. */
     private val clipRect = RectF()
+    private val clipOnScreen = RectF()
+    /** Where the first writing page starts (document y). */
     private var blankTop = 0f
+
+    /** How far the note is scrolled down, in pixels. */
+    @Volatile private var scroll = 0f
+    /** Writing pages that exist so far (grows when you scroll past the end). */
+    private var pages = 1
 
     private var ink: Bitmap? = null
     private var inkCanvas: Canvas? = null
@@ -64,19 +78,26 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         strokeJoin = Paint.Join.ROUND
     }
     private val frame = Paint().apply { style = Paint.Style.STROKE; color = 0xFF555555.toInt(); strokeWidth = 2f }
+    private val pageBreak = Paint().apply {
+        style = Paint.Style.STROKE
+        color = 0xFF999999.toInt()
+        strokeWidth = 2f
+        pathEffect = DashPathEffect(floatArrayOf(12f, 10f), 0f)
+    }
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val margin = ctx.dp(12f).toFloat()
 
     fun setStrokes(list: List<FloatArray>) {
         strokes.clear()
         strokes.addAll(list)
+        ensurePages()
         redrawInk()
         refreshScreen()
     }
 
-    // ---------- layout & drawing ----------
+    // ---------- layout & pages ----------
 
-    /** Clip centred under the toolbar, never enlarged, at most ~55% of the page height. */
+    /** Clip centred under the toolbar, never enlarged, at most ~55% of the screen height. */
     private fun layoutClip() {
         val b = clip
         if (b == null || width <= 0 || height <= 0) {
@@ -95,29 +116,75 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         blankTop = clipRect.bottom + margin
     }
 
+    /** Height of one writing page: the template page, or one screen without a template. */
+    private fun pageH(): Float {
+        val t = template
+        if (t != null && t.height > 0) return t.height.toFloat()
+        return max(1f, (height - topInset).toFloat())
+    }
+
+    private fun docBottom() = blankTop + pageH() * pages
+    private fun maxScroll() = max(0f, docBottom() - height)
+
+    /** Enough pages for all the writing and to fill the screen; keeps the scroll in range. */
+    private fun ensurePages() {
+        if (height <= 0) return
+        val ph = pageH()
+        var maxY = 0f
+        for (s in strokes) {
+            var i = 1
+            while (i < s.size) { if (s[i] > maxY) maxY = s[i]; i += 2 }
+        }
+        var need = 1
+        if (maxY > blankTop) need = ((maxY - blankTop) / ph).toInt() + 1
+        need = max(need, ceil((height - blankTop) / ph).toInt())
+        pages = max(pages, need)
+        scroll = scroll.coerceIn(0f, maxScroll())
+    }
+
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         if (w <= 0 || h <= 0) return
         ink = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { inkCanvas = Canvas(it) }
         layoutClip()
+        ensurePages()
         redrawInk()
     }
 
+    // ---------- drawing ----------
+
     override fun onDraw(c: Canvas) {
         c.drawColor(Color.WHITE)
+        val ph = pageH()
+        val top = blankTop - scroll // screen y of the first writing page
+        // First page that reaches the screen.
+        val first = max(0, ((0f - top) / ph).toInt())
         val t = template
         if (t != null && t.height > 0) {
             c.save()
-            c.clipRect(0f, blankTop, width.toFloat(), height.toFloat())
-            var y = blankTop
-            while (y < height) {
+            c.clipRect(0f, max(0f, top), width.toFloat(), height.toFloat())
+            var k = first
+            while (k < pages) {
+                val y = top + k * ph
+                if (y > height) break
                 c.drawBitmap(t, 0f, y, null)
-                y += t.height
+                k++
             }
             c.restore()
         }
+        var k = max(1, first)
+        while (k < pages) {
+            val y = top + k * ph
+            if (y > height) break
+            if (y >= 0) c.drawLine(0f, y, width.toFloat(), y, pageBreak)
+            k++
+        }
         clip?.let {
-            c.drawBitmap(it, null, clipRect, smooth)
-            c.drawRect(clipRect.left - 1, clipRect.top - 1, clipRect.right + 1, clipRect.bottom + 1, frame)
+            clipOnScreen.set(clipRect)
+            clipOnScreen.offset(0f, -scroll)
+            if (clipOnScreen.bottom > 0) {
+                c.drawBitmap(it, null, clipOnScreen, smooth)
+                c.drawRect(clipOnScreen.left - 1, clipOnScreen.top - 1, clipOnScreen.right + 1, clipOnScreen.bottom + 1, frame)
+            }
         }
         ink?.let { c.drawBitmap(it, 0f, 0f, null) }
     }
@@ -138,16 +205,33 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         c.drawPath(p, pen)
     }
 
+    private fun onScreen(s: FloatArray): Boolean {
+        val lo = scroll - 20
+        val hi = scroll + height + 20
+        var i = 1
+        while (i < s.size) { if (s[i] in lo..hi) return true; i += 2 }
+        return false
+    }
+
+    /** Re-renders the visible strokes into the ink layer (after scrolling, erasing, undo…). */
     private fun redrawInk() {
         val b = ink ?: return
         b.eraseColor(Color.TRANSPARENT)
         val c = inkCanvas ?: return
-        for (s in strokes) drawStroke(c, s)
+        c.save()
+        c.translate(0f, -scroll)
+        for (s in strokes) if (onScreen(s)) drawStroke(c, s)
+        c.restore()
     }
 
     private fun addStroke(s: FloatArray) {
         strokes += s
-        inkCanvas?.let { drawStroke(it, s) }
+        inkCanvas?.let {
+            it.save()
+            it.translate(0f, -scroll)
+            drawStroke(it, s)
+            it.restore()
+        }
         invalidate()
     }
 
@@ -181,8 +265,12 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         refreshScreen()
     }
 
+    /** Removes all writing and the extra pages. */
     fun clear() {
         strokes.clear()
+        pages = 1
+        scroll = 0f
+        ensurePages()
         redrawInk()
         refreshScreen()
     }
@@ -194,11 +282,72 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
             try { h.setRawDrawingRenderEnabled(false) } catch (_: Throwable) {}
             invalidate()
             postDelayed({
-                try { if (resumed) h.setRawDrawingRenderEnabled(true) } catch (_: Throwable) {}
+                try { if (resumed && !scrolling) h.setRawDrawingRenderEnabled(true) } catch (_: Throwable) {}
             }, 120)
         } else {
             invalidate()
         }
+    }
+
+    // ---------- finger scrolling ----------
+
+    private var scrolling = false
+    private var downY = 0f
+    private var lastY = 0f
+    private val slop = ctx.dp(8f)
+
+    private fun scrollTouch(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = e.y
+                lastY = e.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (e.pointerCount > 1) return
+                if (!scrolling && abs(e.y - downY) > slop) {
+                    scrolling = true
+                    lastY = e.y
+                    // Keep the fast-pen layer out of the way while the page moves.
+                    try {
+                        helper?.setRawDrawingRenderEnabled(false)
+                        helper?.setRawDrawingEnabled(false)
+                    } catch (_: Throwable) {}
+                }
+                if (scrolling) {
+                    scrollDoc(lastY - e.y)
+                    lastY = e.y
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (scrolling) {
+                    scrolling = false
+                    redrawInk()
+                    invalidate()
+                    val h = helper
+                    postDelayed({
+                        try {
+                            if (resumed && !scrolling && h != null && h === helper) {
+                                h.setRawDrawingEnabled(true)
+                                h.setRawDrawingRenderEnabled(true)
+                            }
+                        } catch (_: Throwable) {}
+                    }, 150)
+                }
+            }
+        }
+    }
+
+    private fun scrollDoc(dy: Float) {
+        var target = scroll + dy
+        // Past the end: add a new page with the same template.
+        if (target > maxScroll() && dy > 0) {
+            pages++
+        }
+        target = target.coerceIn(0f, maxScroll())
+        if (target == scroll) return
+        scroll = target
+        redrawInk()
+        invalidate()
     }
 
     // ---------- Onyx fast pen ----------
@@ -209,7 +358,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         for (p in pts) {
             if (p == null) continue
             out += p.x - offX
-            out += p.y - offY
+            out += p.y - offY + scroll
         }
         return out.toFloatArray()
     }
@@ -307,26 +456,33 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         super.onDetachedFromWindow()
     }
 
-    // ---------- fallback: normal touch drawing (non-BOOX devices, or fast pen off) ----------
+    // ---------- touch: fingers scroll; the pen draws when the fast pen isn't running ----------
 
     private var cur: ArrayList<Float>? = null
     private var erasing = false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (sdk) return true // the SDK handles the pen; ignore fingers on the paper
-        if (e.y < topInset) return false
+        val tool = e.getToolType(0)
+        val isPen = tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
+        if (!isPen) {
+            scrollTouch(e)
+            return true
+        }
+        if (sdk) return true // the Onyx SDK handles the pen
+        val x = e.x
+        val y = e.y + scroll
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                erasing = e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER ||
+                erasing = tool == MotionEvent.TOOL_TYPE_ERASER ||
                     (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
-                cur = arrayListOf(e.x, e.y)
+                cur = arrayListOf(x, y)
             }
             MotionEvent.ACTION_MOVE -> {
                 val c = cur ?: return true
                 val start = c.size
-                for (h in 0 until e.historySize) { c += e.getHistoricalX(h); c += e.getHistoricalY(h) }
-                c += e.x; c += e.y
+                for (h in 0 until e.historySize) { c += e.getHistoricalX(h); c += e.getHistoricalY(h) + scroll }
+                c += x; c += y
                 if (erasing) {
                     eraseAlong(c.subList(maxOf(0, start - 2), c.size).toFloatArray())
                 } else {
@@ -334,7 +490,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
                     if (canvas != null) {
                         var i = maxOf(2, start)
                         while (i < c.size - 1) {
-                            canvas.drawLine(c[i - 2], c[i - 1], c[i], c[i + 1], pen); i += 2
+                            canvas.drawLine(c[i - 2], c[i - 1] - scroll, c[i], c[i + 1] - scroll, pen); i += 2
                         }
                     }
                     invalidate()

@@ -55,7 +55,7 @@ class MainActivity : Activity() {
         } else {
             add(label("Swipe down twice from the top, tap the pencil (edit) and drag “Snap bubble” into your tiles.", 14f))
         }
-        add(label("No tile spot in your control center? Use this button instead:", 14f))
+        add(label("No tile spot in your BOOX control center? Add the “Snap bubble” app there instead: it also just switches the bubble on/off. Or use this button:", 14f))
         bubbleButton = button("") {
             when {
                 !Settings.canDrawOverlays(this) -> Toast.makeText(this, "Do step 1 first", Toast.LENGTH_SHORT).show()
@@ -72,7 +72,8 @@ class MainActivity : Activity() {
                 "• The first tap asks to start screen capture: tap “Start now”. It asks again only after the bubble was off or the screen locked. Only the part you cut out is kept.\n" +
                 "• ‹ Back returns to the app you were in. Your note stays until the next snip replaces it.\n" +
                 "• Hold the bubble: reopen your last note. Drag it to move it.\n" +
-                "• Template: pick any PDF (lined, grid…) as the writing paper. It's remembered.\n" +
+                "• Swipe with your finger to scroll down; at the end a new page is added. The pen only writes.\n" +
+                "• Template: pick any PDF (lined, grid…) as the writing paper. Every page uses it. It's remembered.\n" +
                 "• The pen's eraser end erases strokes. Undo / Clear are in the toolbar.\n" +
                 "• If the bubble disappears on its own, turn off app freezing for Snap Note in the BOOX app settings.",
             15f,

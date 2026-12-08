@@ -26,6 +26,22 @@
             </intent-filter>
         </activity>
 
+        <!-- "Snap bubble" app icon / tile action: switches the bubble on/off, no screen. -->
+        <activity
+            android:name=".ToggleActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_bubble"
+            android:label="@string/tile_label"
+            android:noHistory="true"
+            android:taskAffinity="com.snapnote.boox.toggle"
+            android:theme="@style/Snap.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Crop and note screens live in their own task, so finishing them returns to the app you were in. -->
         <activity
             android:name=".CropActivity"

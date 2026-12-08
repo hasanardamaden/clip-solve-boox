@@ -9,7 +9,7 @@ import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/** Quick settings tile: switches the bubble on and off. Opens setup if the overlay permission is missing. */
+/** Quick settings tile: switches the bubble on and off. Opens setup only if the overlay permission is missing. */
 class BubbleTile : TileService() {
     companion object {
         fun update(ctx: Context) {
@@ -25,13 +25,18 @@ class BubbleTile : TileService() {
         render()
     }
 
+    /**
+     * Switches the bubble on/off right away and closes the panel so you see it.
+     * (Goes through the invisible [ToggleActivity]: starting the bubble from a screen always works,
+     * and opening a screen is what lets a tile close the panel.)
+     */
     override fun onClick() {
         super.onClick()
         if (!Settings.canDrawOverlays(this)) {
-            openSetup()
+            open(Intent(this, MainActivity::class.java))
             return
         }
-        if (Store(this).bubbleOn && BubbleService.instance != null) BubbleService.stop(this) else BubbleService.start(this)
+        open(Intent(this, ToggleActivity::class.java))
         render()
     }
 
@@ -51,8 +56,8 @@ class BubbleTile : TileService() {
         t.updateTile()
     }
 
-    private fun openSetup() {
-        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun open(intent: Intent) {
+        val i = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE))
@@ -61,6 +66,10 @@ class BubbleTile : TileService() {
                 startActivityAndCollapse(i)
             }
         } catch (_: Exception) {
+            // Couldn't open a screen: switch it directly.
+            if (Settings.canDrawOverlays(this)) {
+                if (Store(this).bubbleOn && BubbleService.instance != null) BubbleService.stop(this) else BubbleService.start(this)
+            }
         }
     }
 }
