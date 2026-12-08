@@ -38,7 +38,6 @@ class NoteActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
-        goFullscreen()
 
         ink = InkView(this, store)
         ink.clip = Session.loadClip(this)
@@ -63,6 +62,7 @@ class NoteActivity : Activity() {
         frame.addView(ink, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         setContentView(frame)
+        goFullscreen()
 
         // Whenever the layout settles or changes: place the clip under the toolbar,
         // (re)connect the fast pen with the toolbar excluded, and size the template.

@@ -29,7 +29,6 @@ class CropActivity : Activity() {
             finish()
             return
         }
-        goFullscreen()
 
         val crop = CropView(this, shot) { r -> use(shot, r) }
         val bar = toolbar(
@@ -43,6 +42,7 @@ class CropActivity : Activity() {
             addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(crop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         })
+        goFullscreen()
     }
 
     override fun onResume() {
