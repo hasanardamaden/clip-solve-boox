@@ -25,13 +25,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk SnapNote.apk
+          cp app/build/outputs/apk/debug/app-debug.apk SnapNote-build-${{ github.run_number }}.apk
 
       - name: Keep the APK with this run
         uses: actions/upload-artifact@v4
         with:
-          name: SnapNote-apk
-          path: SnapNote.apk
+          name: SnapNote-build-${{ github.run_number }}
+          path: SnapNote-build-${{ github.run_number }}.apk
 
       - name: Publish as a download on the Releases page
         uses: softprops/action-gh-release@v2
@@ -39,6 +39,6 @@ jobs:
           tag_name: snapnote-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           name: Snap Note build ${{ github.run_number }}
-          body: Download SnapNote.apk below and open it on your BOOX to install or update.
-          files: SnapNote.apk
+          body: Download SnapNote-build-${{ github.run_number }}.apk below and open it on your BOOX to install or update. The app's main screen shows "build ${{ github.run_number }}".
+          files: SnapNote-build-${{ github.run_number }}.apk
           make_latest: true

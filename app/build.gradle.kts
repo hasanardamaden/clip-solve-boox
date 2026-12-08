@@ -12,8 +12,10 @@ android {
         minSdk = 28
         // 33, not 34: on Android 14+ apps targeting 34 must ask for screen capture before every snip.
         targetSdk = 33
-        versionCode = 2
-        versionName = "1.1"
+        // Each GitHub build gets its own number, shown in the app and in the APK's file name.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = maxOf(3, build)
+        versionName = "build $build"
     }
 
     // A fixed debug key, so each new build installs over the previous one.

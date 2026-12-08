@@ -40,6 +40,7 @@ class MainActivity : Activity() {
 
         showCrash()
         add(label("Snap Note", 28f, bold = true), 0f)
+        add(label(appVersion() + "  ·  no Accessibility needed", 14f), 2f)
         status = label("", 17f, bold = true)
         add(status)
 

@@ -10,7 +10,7 @@ A floating bubble for Onyx BOOX: tap it, cut out part of the screen, and write u
 
 ## Setup on the BOOX
 
-1. Install `SnapNote.apk` from the newest build on the **Releases** page (installs over older versions).
+1. Install `SnapNote-build-N.apk` from the newest build on the **Releases** page (installs over older versions). The app's main screen shows which build is installed.
 2. Open Snap Note → **Allow display over other apps** → switch it on for Snap Note.
 3. Add the **Snap bubble** quick tile (the app's **Add quick tile** button on Android 13+, otherwise edit your quick settings). If your control center has no spot for it, the app's **Bubble: on/off** button does the same.
 4. First tap on the bubble: Android asks to start screen capture → **Start now**. It asks again only after the bubble was switched off or the screen locked. Only the part you cut out is kept.

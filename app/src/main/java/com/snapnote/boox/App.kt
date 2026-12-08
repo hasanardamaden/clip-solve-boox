@@ -62,7 +62,7 @@ class App : Application() {
                 val sw = StringWriter()
                 error.printStackTrace(PrintWriter(sw))
                 val text = buildString {
-                    append("Snap Note ").append(BuildInfo.VERSION).append('\n')
+                    append("Snap Note ").append(appVersion()).append('\n')
                     append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                     append(", Android ").append(Build.VERSION.RELEASE).append('\n')
                     append("Thread: ").append(thread.name).append('\n')
@@ -90,6 +90,6 @@ class App : Application() {
     }
 }
 
-object BuildInfo {
-    const val VERSION = "1.1"
-}
+/** "build N": the GitHub build this APK came from. */
+fun Context.appVersion(): String =
+    try { packageManager.getPackageInfo(packageName, 0).versionName ?: "?" } catch (_: Exception) { "?" }
