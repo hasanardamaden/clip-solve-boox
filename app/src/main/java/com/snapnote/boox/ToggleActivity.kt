@@ -16,7 +16,7 @@ class ToggleActivity : Activity() {
         when {
             !Settings.canDrawOverlays(this) -> {
                 Toast.makeText(this, "Allow “display over other apps” first", Toast.LENGTH_LONG).show()
-                try { startActivity(Intent(this, MainActivity::class.java)) } catch (_: Exception) {}
+                try { startActivity(MainActivity.settings(this)) } catch (_: Exception) {}
             }
             Store(this).bubbleOn && BubbleService.instance != null -> {
                 BubbleService.stop(this)

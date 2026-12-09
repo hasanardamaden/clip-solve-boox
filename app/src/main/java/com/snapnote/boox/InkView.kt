@@ -87,6 +87,15 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val margin = ctx.dp(12f).toFloat()
 
+    /** Shows another note: its cut-out and writing, scrolled to the top. */
+    fun load(newClip: Bitmap?, list: List<FloatArray>) {
+        strokes.clear()
+        strokes.addAll(list)
+        pages = 1
+        scroll = 0f
+        clip = newClip // lays out, adds pages, redraws
+    }
+
     fun setStrokes(list: List<FloatArray>) {
         strokes.clear()
         strokes.addAll(list)

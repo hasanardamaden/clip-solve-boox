@@ -5,6 +5,7 @@ import android.app.StatusBarManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.Icon
@@ -19,8 +20,17 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 
-/** Setup and status: overlay permission, quick tile, bubble on/off. */
+/**
+ * Setup and status: overlay permission, quick tile, bubble on/off.
+ * Opening the app goes straight to the latest note once setup is done; the note's
+ * Settings button (and the bubble's notification) open this screen.
+ */
 class MainActivity : Activity() {
+    companion object {
+        private const val EXTRA_SETTINGS = "settings"
+        fun settings(ctx: Context): Intent = Intent(ctx, MainActivity::class.java).putExtra(EXTRA_SETTINGS, true)
+    }
+
     private lateinit var store: Store
     private lateinit var status: TextView
     private lateinit var bubbleButton: TextView
@@ -29,6 +39,21 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        // App icon: straight to the latest note (unless setup isn't done, or there's a crash to show).
+        if (savedInstanceState == null && !intent.getBooleanExtra(EXTRA_SETTINGS, false) &&
+            Settings.canDrawOverlays(this) && !File(filesDir, App.CRASH_FILE).exists() &&
+            Session.currentId(this) != null
+        ) {
+            try {
+                startActivity(Intent(this, NoteActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+                return
+            } catch (_: Exception) {
+            }
+        }
         val pad = dp(20f)
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -71,6 +96,7 @@ class MainActivity : Activity() {
             "• Tap the bubble: screenshot → drag a box around what you need → write under it.\n" +
                 "• The first tap asks to start screen capture: tap “Start now”. It asks again only after the bubble was off or the screen locked. Only the part you cut out is kept.\n" +
                 "• ‹ Back returns to the app you were in. Every note is saved; a new snip starts a new note.\n" +
+                "• Opening Snap Note shows your latest note; its Settings button brings you here. « Prev / Next » switch to the older / newer note.\n" +
                 "• Notes (in the note's toolbar, or below): all saved notes. Tap one to continue it. To delete: Select (or hold a note), tick them, Delete.\n" +
                 "• Ask AI: sends the cut-out and your whole note (with your writing) to Float AI, which adds the prompt chosen in its Settings → “Pictures shared to Float AI”.\n" +
                 "• Quick AI: the same, but in the background: Float AI's window stays closed (its bubble starts if needed) and shows ✓ when the answer is ready.\n" +

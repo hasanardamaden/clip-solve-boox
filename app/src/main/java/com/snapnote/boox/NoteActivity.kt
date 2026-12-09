@@ -40,6 +40,9 @@ class NoteActivity : Activity() {
     private var gone = false
     private lateinit var store: Store
     private lateinit var tplButton: TextView
+    private lateinit var prevButton: TextView
+    private lateinit var nextButton: TextView
+    private lateinit var posLabel: TextView
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var tplWidth = 0
@@ -70,8 +73,15 @@ class NoteActivity : Activity() {
             store.fastPen = !store.fastPen
             recreate()
         }
+        prevButton = button("«  Prev") { step(-1) }
+        nextButton = button("Next  »") { step(+1) }
+        posLabel = label("", 15f, bold = true).apply { setPadding(dp(2f), 0, dp(2f), 0) }
+        updatePosition()
         val bar = toolbar(
             button("‹  Back") { done() },
+            prevButton,
+            posLabel,
+            nextButton,
             button("Notes") { openNotes() },
             button("Ask AI") { askAi(quick = false) },
             button("Quick AI") { askAi(quick = true) },
@@ -79,6 +89,7 @@ class NoteActivity : Activity() {
             button("Clear") { ink.clear() },
             tplButton,
             penButton,
+            button("Settings") { openSettings() },
         )
 
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
@@ -309,6 +320,43 @@ class NoteActivity : Activity() {
         Session.saveThumb(this, noteId, b)
     }
 
+    // ---------- older / newer note ----------
+
+    /** Saved notes, oldest first, and where this one is among them. */
+    private fun position(): Pair<List<Session.Note>, Int> {
+        val notes = Session.list(this).asReversed()
+        return notes to notes.indexOfFirst { it.id == noteId }
+    }
+
+    private fun updatePosition() {
+        val (notes, i) = position()
+        posLabel.text = if (i >= 0) "${i + 1} / ${notes.size}" else ""
+        prevButton.setTextColor(if (i > 0) Color.BLACK else Color.LTGRAY)
+        nextButton.setTextColor(if (i in 0 until notes.size - 1) Color.BLACK else Color.LTGRAY)
+    }
+
+    /** -1: the older note, +1: the newer one. Switches in place (no flashing restart of the pen). */
+    private fun step(dir: Int) {
+        val (notes, i) = position()
+        val j = i + dir
+        if (i < 0 || j !in notes.indices) {
+            Toast.makeText(this, if (dir < 0) "This is your oldest note" else "This is your newest note", Toast.LENGTH_SHORT).show()
+            return
+        }
+        save()
+        saveThumb()
+        val id = notes[j].id
+        noteId = id
+        Session.open(this, id)
+        ink.load(Session.loadClip(this, id), Session.loadInk(this, id))
+        updatePosition()
+    }
+
+    private fun openSettings() {
+        save()
+        try { startActivity(MainActivity.settings(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+
     private fun openNotes() {
         save()
         startActivity(Intent(this, NotesActivity::class.java))
@@ -337,6 +385,7 @@ class NoteActivity : Activity() {
             return
         }
         goFullscreen()
+        updatePosition()
         ink.resumeDrawing()
     }
 

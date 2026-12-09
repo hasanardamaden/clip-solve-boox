@@ -33,7 +33,7 @@ class BubbleTile : TileService() {
     override fun onClick() {
         super.onClick()
         if (!Settings.canDrawOverlays(this)) {
-            open(Intent(this, MainActivity::class.java))
+            open(MainActivity.settings(this))
             return
         }
         open(Intent(this, ToggleActivity::class.java))

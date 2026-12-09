@@ -116,7 +116,7 @@ class BubbleService : Service() {
             NotificationChannel(CHANNEL, "Snap bubble", NotificationManager.IMPORTANCE_LOW),
         )
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+            this, 0, MainActivity.settings(this), PendingIntent.FLAG_IMMUTABLE,
         )
         val off = PendingIntent.getService(
             this, 1, Intent(this, BubbleService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
