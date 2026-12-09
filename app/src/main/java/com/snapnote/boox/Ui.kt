@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -38,6 +39,35 @@ fun Context.button(label: String, onClick: () -> Unit): TextView = TextView(this
     setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
     isClickable = true
     setOnClickListener { onClick() }
+}
+
+/** Toolbar button showing a symbol; hold it to see its name. */
+fun Context.iconButton(kind: Icon.Kind, name: String, onClick: () -> Unit): ImageView = ImageView(this).apply {
+    setImageDrawable(Icon(kind))
+    background = box(false)
+    setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+    minimumWidth = dp(56f)
+    minimumHeight = dp(50f)
+    setName(name)
+    isClickable = true
+    setOnClickListener { onClick() }
+}
+
+/** Name shown when the button is held (and read by screen readers). */
+fun View.setName(name: String) {
+    contentDescription = name
+    tooltipText = name
+}
+
+/** Black button with a white symbol = switched on. */
+fun ImageView.setIconOn(on: Boolean) {
+    background = context.box(on)
+    (drawable as? Icon)?.color = if (on) Color.WHITE else Color.BLACK
+}
+
+/** Grey symbol = nothing to do there (e.g. no older note). */
+fun ImageView.setIconUsable(usable: Boolean) {
+    (drawable as? Icon)?.color = if (usable) Color.BLACK else Color.LTGRAY
 }
 
 fun TextView.setOn(on: Boolean) {

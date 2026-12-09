@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -39,9 +40,9 @@ class NoteActivity : Activity() {
     /** Deleted in the Notes list while this screen was underneath: close without saving. */
     private var gone = false
     private lateinit var store: Store
-    private lateinit var tplButton: TextView
-    private lateinit var prevButton: TextView
-    private lateinit var nextButton: TextView
+    private lateinit var tplButton: ImageView
+    private lateinit var prevButton: ImageView
+    private lateinit var nextButton: ImageView
     private lateinit var posLabel: TextView
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -66,30 +67,33 @@ class NoteActivity : Activity() {
         ink.clip = Session.loadClip(this, id)
         ink.setStrokes(Session.loadInk(this, id))
 
-        tplButton = button(templateLabel()) { templateMenu() }
+        tplButton = iconButton(Icon.Kind.TEMPLATE, templateLabel()) { templateMenu() }
         // Fast pen = Onyx SDK. If it ever crashes, the app switches it off; this turns it back on.
-        val penButton = button(if (store.fastPen) "Fast pen: on" else "Fast pen: off") {
+        val penButton = iconButton(Icon.Kind.PEN, if (store.fastPen) "Fast pen: on" else "Fast pen: off") {
             save()
             store.fastPen = !store.fastPen
             recreate()
         }
-        prevButton = button("«  Prev") { step(-1) }
-        nextButton = button("Next  »") { step(+1) }
+        penButton.setIconOn(store.fastPen)
+        prevButton = iconButton(Icon.Kind.PREV, "Older note") { step(-1) }
+        nextButton = iconButton(Icon.Kind.NEXT, "Newer note") { step(+1) }
         posLabel = label("", 15f, bold = true).apply { setPadding(dp(2f), 0, dp(2f), 0) }
         updatePosition()
+        // Symbols; hold one to see its name.
         val bar = toolbar(
-            button("‹  Back") { done() },
+            iconButton(Icon.Kind.BACK, "Back to your app") { done() },
             prevButton,
             posLabel,
             nextButton,
-            button("Notes") { openNotes() },
-            button("Ask AI") { askAi(quick = false) },
-            button("Quick AI") { askAi(quick = true) },
-            button("Undo") { ink.undo() },
-            button("Clear") { ink.clear() },
+            iconButton(Icon.Kind.NOTES, "All notes") { openNotes() },
+            iconButton(Icon.Kind.ASK_AI, "Ask AI") { askAi(quick = false) },
+            iconButton(Icon.Kind.QUICK_AI, "Quick AI (in the background)") { askAi(quick = true) },
+            iconButton(Icon.Kind.UNDO, "Undo") { ink.undo() },
+            iconButton(Icon.Kind.CLEAR, "Clear the writing") { ink.clear() },
             tplButton,
             penButton,
-            button("Settings") { openSettings() },
+            iconButton(Icon.Kind.DELETE, "Delete this note") { deleteNote() },
+            iconButton(Icon.Kind.SETTINGS, "Settings") { openSettings() },
         )
 
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
@@ -123,9 +127,10 @@ class NoteActivity : Activity() {
     // ---------- template ----------
 
     private fun templateLabel(): String {
-        if (!Template.exists(this)) return "Template"
+        if (!Template.exists(this)) return "Template: none (blank paper)"
         val n = Template.pageCount(this)
-        return if (n > 1) "Template · p${store.templatePage + 1}/$n" else "Template ✓"
+        val name = store.templateName ?: "PDF"
+        return if (n > 1) "Template: $name, page ${store.templatePage + 1}/$n" else "Template: $name"
     }
 
     private fun loadTemplate() {
@@ -153,7 +158,7 @@ class NoteActivity : Activity() {
             Template.remove(this)
             store.templateName = null
             store.templatePage = 0
-            tplButton.text = templateLabel()
+            tplButton.setName(templateLabel())
             loadTemplate()
         }
         // The fast pen would draw over the menu: pause it while the menu is open.
@@ -183,7 +188,7 @@ class NoteActivity : Activity() {
 
     private fun setPage(p: Int) {
         store.templatePage = p
-        tplButton.text = templateLabel()
+        tplButton.setName(templateLabel())
         loadTemplate()
     }
 
@@ -214,7 +219,7 @@ class NoteActivity : Activity() {
                 if (ok) {
                     store.templateName = name
                     store.templatePage = 0
-                    tplButton.text = templateLabel()
+                    tplButton.setName(templateLabel())
                     loadTemplate()
                 } else {
                     Toast.makeText(this, "Couldn't open that PDF", Toast.LENGTH_LONG).show()
@@ -331,8 +336,8 @@ class NoteActivity : Activity() {
     private fun updatePosition() {
         val (notes, i) = position()
         posLabel.text = if (i >= 0) "${i + 1} / ${notes.size}" else ""
-        prevButton.setTextColor(if (i > 0) Color.BLACK else Color.LTGRAY)
-        nextButton.setTextColor(if (i in 0 until notes.size - 1) Color.BLACK else Color.LTGRAY)
+        prevButton.setIconUsable(i > 0)
+        nextButton.setIconUsable(i in 0 until notes.size - 1)
     }
 
     /** -1: the older note, +1: the newer one. Switches in place (no flashing restart of the pen). */
@@ -350,6 +355,39 @@ class NoteActivity : Activity() {
         Session.open(this, id)
         ink.load(Session.loadClip(this, id), Session.loadInk(this, id))
         updatePosition()
+    }
+
+    /** Deletes the open note (after asking), then shows the newer one (or the older one; none left: closes). */
+    private fun deleteNote() {
+        ink.pauseDrawing()
+        AlertDialog.Builder(this)
+            .setTitle("Delete this note?")
+            .setMessage("The cut-out and your writing are removed for good.")
+            .setPositiveButton("Delete") { _, _ ->
+                val (notes, i) = position()
+                val show = notes.getOrNull(i + 1)?.id ?: notes.getOrNull(i - 1)?.id
+                val old = noteId
+                gone = true // nothing more is saved into it
+                Session.delete(this, listOf(old)) {
+                    if (isDestroyed) return@delete
+                    Toast.makeText(this, "Note deleted", Toast.LENGTH_SHORT).show()
+                    if (show == null) {
+                        finish()
+                        @Suppress("DEPRECATION")
+                        overridePendingTransition(0, 0)
+                        return@delete
+                    }
+                    gone = false
+                    noteId = show
+                    Session.open(this, show)
+                    ink.load(Session.loadClip(this, show), Session.loadInk(this, show))
+                    updatePosition()
+                    if (hasWindowFocus()) ink.resumeDrawing()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { if (!gone && !isFinishing && hasWindowFocus()) ink.resumeDrawing() }
+            .show()
     }
 
     private fun openSettings() {
