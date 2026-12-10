@@ -12,6 +12,8 @@ A floating bubble for Onyx BOOX: tap it, cut out part of the screen, and write u
 7. Opening Snap Note goes straight to your latest note. The note's toolbar uses symbols (hold one to see its name): ← back to your app, ‹ / › older / newer note (with its position, e.g. 4 / 12), notes list, Ask AI (speech bubble "AI"), Quick AI (speech bubble with a bolt), undo, clear (eraser), template (lined page), fast pen (black when on), delete this note (bin, asks first; then the newer or older note opens), settings (gear).
 8. **Notes** (note toolbar, or *Saved notes* on the setup screen) lists all saved notes, newest first. Tap one to continue it. To delete: **Select** (or hold a note), tick them (or **Select all**), **Delete**.
 
+With Float AI running, Snap Note's fast pen leaves Float AI's bubble and answer note alone (pen taps reach them) and pauses while Float AI's window or crop screen is open.
+
 ## Setup on the BOOX
 
 1. Install `SnapNote-build-N.apk` from the newest build on the **Releases** page (installs over older versions). The app's main screen shows which build is installed.

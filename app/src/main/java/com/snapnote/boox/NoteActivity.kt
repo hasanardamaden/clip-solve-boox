@@ -3,11 +3,15 @@ package com.snapnote.boox
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -32,6 +36,9 @@ class NoteActivity : Activity() {
         private const val FLOAT_AI = "com.floatai.app"
         /** Float AI: ask in the background (its window stays hidden; its bubble shows ✓ when answered). */
         private const val FLOAT_AI_QUICK = "com.floatai.app.extra.QUICK"
+        /** Float AI tells where its windows are (rects: int[] l,t,r,b…; covering: its window is open). */
+        private const val FLOAT_WINDOWS = "com.floatai.app.action.WINDOWS"
+        private const val FLOAT_WINDOWS_REQUEST = "com.floatai.app.action.WINDOWS_REQUEST"
     }
 
     private lateinit var ink: InkView
@@ -166,7 +173,7 @@ class NoteActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(store.templateName?.let { "Template: $it" } ?: "Template")
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
-            .setOnDismissListener { if (!isFinishing && hasWindowFocus()) ink.resumeDrawing() }
+            .setOnDismissListener { if (!isFinishing && hasWindowFocus() && !floatCovering) ink.resumeDrawing() }
             .show()
     }
 
@@ -179,7 +186,7 @@ class NoteActivity : Activity() {
         if (gone) return
         if (hasFocus) {
             goFullscreen()
-            ink.resumeDrawing()
+            if (!floatCovering) ink.resumeDrawing()
             ink.redraw()
         } else {
             ink.pauseDrawing()
@@ -382,11 +389,11 @@ class NoteActivity : Activity() {
                     Session.open(this, show)
                     ink.load(Session.loadClip(this, show), Session.loadInk(this, show))
                     updatePosition()
-                    if (hasWindowFocus()) ink.resumeDrawing()
+                    if (hasWindowFocus() && !floatCovering) ink.resumeDrawing()
                 }
             }
             .setNegativeButton("Cancel", null)
-            .setOnDismissListener { if (!gone && !isFinishing && hasWindowFocus()) ink.resumeDrawing() }
+            .setOnDismissListener { if (!gone && !isFinishing && hasWindowFocus() && !floatCovering) ink.resumeDrawing() }
             .show()
     }
 
@@ -424,16 +431,81 @@ class NoteActivity : Activity() {
         }
         goFullscreen()
         updatePosition()
-        ink.resumeDrawing()
+        if (!floatCovering) ink.resumeDrawing()
+        listenToFloatAi(true)
     }
 
     override fun onPause() {
+        listenToFloatAi(false)
         if (!gone) {
             ink.pauseDrawing()
             save()
             saveThumb()
         }
         super.onPause()
+    }
+
+    // ---------- Float AI's windows: keep the fast pen off them ----------
+    // The fast pen takes the pen over the whole note area, even where another app's window is on
+    // top: a pen tap on Float AI's bubble would never reach it. So Float AI tells us where its
+    // bubble and answer note are (left to it) and when its window or crop screen is open (pen paused).
+
+    private var floatCovering = false
+    private var floatRects: List<Rect> = emptyList()
+    private var floatListening = false
+
+    private val floatReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action != FLOAT_WINDOWS) return
+            main.removeCallbacks(floatSilent)
+            val a = i.getIntArrayExtra("rects") ?: IntArray(0)
+            val pad = dp(10f) // a little room around them for the pen
+            val rects = (0 until a.size / 4).map { k ->
+                Rect(a[4 * k] - pad, a[4 * k + 1] - pad, a[4 * k + 2] + pad, a[4 * k + 3] + pad)
+            }
+            setFloat(i.getBooleanExtra("covering", false), rects)
+        }
+    }
+
+    /** Float AI didn't answer: it isn't running, so nothing of it is on screen. */
+    private val floatSilent = Runnable { setFloat(false, emptyList()) }
+
+    /** While Float AI's window is open, check now and then that it's still there. */
+    private val floatCheck = Runnable { askFloatAi() }
+
+    private fun listenToFloatAi(on: Boolean) {
+        if (on == floatListening) return
+        floatListening = on
+        if (on) {
+            val f = IntentFilter(FLOAT_WINDOWS)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(floatReceiver, f, Context.RECEIVER_EXPORTED)
+            else registerReceiver(floatReceiver, f)
+            askFloatAi()
+        } else {
+            try { unregisterReceiver(floatReceiver) } catch (_: Throwable) {}
+            main.removeCallbacks(floatSilent)
+            main.removeCallbacks(floatCheck)
+        }
+    }
+
+    private fun askFloatAi() {
+        main.removeCallbacks(floatSilent)
+        main.postDelayed(floatSilent, 2000)
+        try { sendBroadcast(Intent(FLOAT_WINDOWS_REQUEST).setPackage(FLOAT_AI)) } catch (_: Throwable) {}
+    }
+
+    private fun setFloat(covering: Boolean, rects: List<Rect>) {
+        if (rects != floatRects) {
+            floatRects = rects
+            ink.setFloatExcludes(rects)
+        }
+        if (covering != floatCovering) {
+            floatCovering = covering
+            if (covering) ink.pauseDrawing()
+            else if (!gone && !isFinishing && hasWindowFocus()) ink.resumeDrawing()
+        }
+        main.removeCallbacks(floatCheck)
+        if (covering && floatListening) main.postDelayed(floatCheck, 5000)
     }
 
     override fun onDestroy() {

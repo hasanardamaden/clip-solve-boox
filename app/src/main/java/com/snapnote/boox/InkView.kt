@@ -68,6 +68,9 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
     @Volatile private var offX = 0
     @Volatile private var offY = 0
     private val loc = IntArray(2)
+    /** Screen areas the pen leaves alone: the toolbar, and Float AI's bubble / answer note. */
+    private val toolbarArea = Rect()
+    private var floatAreas: List<Rect> = emptyList()
 
     private val strokeWidthPx = 3f
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -477,7 +480,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         offX = loc[0]
         offY = loc[1]
         val limit = Rect(0, 0, width, height - context.dp(24f))
-        val ex = Rect(exclude).apply { offset(-offX, -offY) }
+        toolbarArea.set(exclude)
         try {
             store.penRunning = true
             val existing = helper
@@ -492,7 +495,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
                 h.bindHostView(this, callback)
             }
             h.setLimitRect(mutableListOf(limit))
-            h.setExcludeRect(mutableListOf(ex))
+            h.setExcludeRect(excludes())
             h.openRawDrawing()
             try { h.setStrokeWidth(strokeWidthPx) } catch (_: Throwable) {}
             h.setRawDrawingRenderEnabled(true)
@@ -503,6 +506,22 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
             helper = null
             sdk = false
             store.penRunning = false
+        }
+    }
+
+    /** The areas the pen leaves alone, in this view's coordinates. */
+    private fun excludes(): MutableList<Rect> =
+        (listOf(toolbarArea) + floatAreas).map { Rect(it).apply { offset(-offX, -offY) } }.toMutableList()
+
+    /** Float AI's bubble / answer note came, moved or went (screen coordinates): leave those spots to it. */
+    fun setFloatExcludes(rects: List<Rect>) {
+        floatAreas = rects.map { Rect(it) }
+        val h = helper ?: return
+        try {
+            h.setRawDrawingEnabled(false)
+            h.setExcludeRect(excludes())
+            h.setRawDrawingEnabled(resumed)
+        } catch (_: Throwable) {
         }
     }
 
