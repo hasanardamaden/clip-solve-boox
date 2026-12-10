@@ -94,7 +94,8 @@ class MainActivity : Activity() {
         add(label("Using it", 18f, bold = true), 24f)
         add(label(
             "• Tap the bubble: screenshot → drag a box around what you need → write under it.\n" +
-                "• The first tap asks to start screen capture: tap “Start now”. It asks again only after the bubble was off or the screen locked. Only the part you cut out is kept.\n" +
+                "• The first tap asks to start screen capture: tap “Start now”. Only the part you cut out is kept.\n" +
+                "• With the Capture Core app installed, Snap Note and Float AI share one screen capture: “Start now?” is asked once instead of every time you switch between them.\n" +
                 "• ‹ Back returns to the app you were in. Every note is saved; a new snip starts a new note.\n" +
                 "• Opening Snap Note shows your latest note; its gear (settings) button brings you here. The arrows switch to the older / newer note; the bin deletes the open note. Hold any toolbar symbol to see its name.\n" +
                 "• Notes (in the note's toolbar, or below): all saved notes. Tap one to continue it. To delete: Select (or hold a note), tick them, Delete.\n" +

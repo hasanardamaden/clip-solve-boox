@@ -11,6 +11,8 @@
     <!-- "Ask AI" sends the note to Float AI. -->
     <queries>
         <package android:name="com.floatai.app" />
+        <!-- Capture Core: one screen capture shared with Float AI. -->
+        <package android:name="com.capturecore.app" /> 
     </queries>
 
     <application

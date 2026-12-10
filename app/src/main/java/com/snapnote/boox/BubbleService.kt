@@ -218,7 +218,26 @@ class BubbleService : Service() {
     private fun snap() {
         if (busy) return
         busy = true
+        val since = android.os.SystemClock.uptimeMillis()
         removeBubble()
+        // Capture Core installed: it holds the one screen capture for Snap Note and Float AI.
+        if (projection == null && CoreClient.installed(this)) {
+            CoreClient.capture(this, since, 300) { bmp, err ->
+                if (instance !== this) return@capture
+                when {
+                    bmp != null -> deliver(bmp)
+                    err == "nocore" -> ownCapture() // unreachable: capture ourselves
+                    err == "refused" -> failed("Screen capture wasn't allowed")
+                    else -> failed("Couldn't take a screenshot. Try again.")
+                }
+            }
+            return
+        }
+        ownCapture()
+    }
+
+    /** Without Capture Core: Snap Note's own screen capture. */
+    private fun ownCapture() {
         if (projection == null) {
             try {
                 startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -345,6 +364,11 @@ class BubbleService : Service() {
             failed(if (projection == null) "Screen capture stopped: tap the bubble again" else "Couldn't take a screenshot")
             return
         }
+        deliver(bmp)
+    }
+
+    /** Screenshot taken: on to the crop screen. */
+    private fun deliver(bmp: Bitmap) {
         busy = true
         Session.capture = bmp
         try {
