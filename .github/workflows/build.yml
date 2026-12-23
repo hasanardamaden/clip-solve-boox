@@ -1,45 +1,26 @@
-name: Build APK
-
+name: Publish verified APK
 on:
   push:
-    branches: ["**"]
-  workflow_dispatch:
-
+    branches: [publish-snapnote-19]
 permissions:
+  actions: read
   contents: write
-
 jobs:
-  build:
+  publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-java@v5
+      - uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Build
+          name: SnapNote-build-19
+          run-id: 51450111511
+          github-token: ${{ github.token }}
+      - name: Verify and publish the tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk SnapNote-build-${{ github.run_number }}.apk
-
-      - name: Keep the APK with this run
-        uses: actions/upload-artifact@v4
-        with:
-          name: SnapNote-build-${{ github.run_number }}
-          path: SnapNote-build-${{ github.run_number }}.apk
-
-      - name: Publish as a download on the Releases page
-        if: github.ref != 'refs/heads/boox-improvements'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: snapnote-${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: Snap Note build ${{ github.run_number }}
-          body: Download SnapNote-build-${{ github.run_number }}.apk below and open it on your BOOX to install or update. The app's main screen shows "build ${{ github.run_number }}".
-          files: SnapNote-build-${{ github.run_number }}.apk
-          make_latest: true
+          echo '076d229a53775b6a31edbcd2749b87d4a01590ef9ae57d828ddda034b2b360be  SnapNote-build-19.apk' | sha256sum --check
+          gh release create snapnote-19 'SnapNote-build-19.apk' --repo hasanardamaden/clip-solve-boox --target 244fb05df9b6212a83e0a52189b594f892ae9eb3 --title 'Snap Note build 19' --notes 'Background ink saves, faster scrolling and erasing, and separate image files for each question shared to Float AI.' --latest
+      - name: Verify anonymous APK download
+        run: |
+          curl --retry 5 --retry-all-errors -fsSL 'https://github.com/hasanardamaden/clip-solve-boox/releases/download/snapnote-19/SnapNote-build-19.apk' -o downloaded.apk
+          echo '076d229a53775b6a31edbcd2749b87d4a01590ef9ae57d828ddda034b2b360be  downloaded.apk' | sha256sum --check
