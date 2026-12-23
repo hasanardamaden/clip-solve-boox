@@ -44,7 +44,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
 
     /** Height of the toolbar that sits over the top of this view. */
     var topInset = 0
-        set(v) { field = v; layoutClip(); ensurePages(); redrawInk(); invalidate() }
+        set(v) { if (field != v) { field = v; layoutClip(); ensurePages(); redrawInk(); invalidate() } }
 
     /** Clip position in document coordinates. */
     private val clipRect = RectF()
@@ -60,6 +60,20 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
     private var ink: Bitmap? = null
     private var inkCanvas: Canvas? = null
     val strokes = ArrayList<FloatArray>()
+    var onInkChanged: (() -> Unit)? = null
+    // Finished strokes are immutable. Reuse their bounds when scrolling and erasing long notes.
+    private val bounds = java.util.IdentityHashMap<FloatArray, RectF>()
+    @Volatile private var noteGeneration = 0
+
+    private fun boundsOf(s: FloatArray): RectF = bounds.getOrPut(s) {
+        val r = RectF(s[0], s[1], s[0], s[1])
+        var i = 2
+        while (i < s.size) {
+            r.union(s[i], s[i + 1])
+            i += 2
+        }
+        r
+    }
 
     private var helper: TouchHelper? = null
     private var sdk = false
@@ -92,6 +106,9 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
 
     /** Shows another note: its cut-out and writing, scrolled to the top. */
     fun load(newClip: Bitmap?, list: List<FloatArray>) {
+        noteGeneration++
+        cur = null
+        bounds.clear()
         strokes.clear()
         strokes.addAll(list)
         pages = 1
@@ -100,6 +117,9 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
     }
 
     fun setStrokes(list: List<FloatArray>) {
+        noteGeneration++
+        cur = null
+        bounds.clear()
         strokes.clear()
         strokes.addAll(list)
         ensurePages()
@@ -143,10 +163,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         if (height <= 0) return
         val ph = pageH()
         var maxY = 0f
-        for (s in strokes) {
-            var i = 1
-            while (i < s.size) { if (s[i] > maxY) maxY = s[i]; i += 2 }
-        }
+        for (s in strokes) maxY = max(maxY, boundsOf(s).bottom)
         var need = 1
         if (maxY > blankTop) need = ((maxY - blankTop) / ph).toInt() + 1
         need = max(need, ceil((height - blankTop) / ph).toInt())
@@ -210,49 +227,48 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
 
     // ---------- export (Ask AI) ----------
 
-    private var exportTop = 0f
-    private var exportH = 1
-    private var exportBottom = 0f
+    /** Stable ink and page boundaries for one share, even while the user keeps writing. */
+    class Export(val count: Int, val render: (Int) -> Bitmap?)
 
-    /**
-     * Fixes how the note is cut into images: screen-sized slices from the top down to the last
-     * stroke (at most 8). Returns how many.
-     */
-    fun prepareExport(): Int {
-        if (width <= 0 || height <= 0) return 0
+    private fun writingBottom(): Float {
         var bottom = if (clip != null) clipRect.bottom else blankTop
-        for (s in strokes) {
-            var i = 1
-            while (i < s.size) { if (s[i] > bottom) bottom = s[i]; i += 2 }
+        for (s in strokes) bottom = max(bottom, boundsOf(s).bottom)
+        return bottom + 2 * margin
+    }
+
+    fun prepareExport(): Export? {
+        if (strokes.isEmpty() || width <= 0 || height <= topInset) return null
+        val start = topInset.toFloat()
+        val end = writingBottom()
+        val sliceH = height - topInset
+        val generation = noteGeneration
+        val w = width
+        val paper = template
+        val snapshot = ArrayList(strokes)
+        val count = min(8, max(1, ceil((end - start) / sliceH).toInt()))
+        return Export(count) { i ->
+            if (generation != noteGeneration || w != width || paper !== template ||
+                start != topInset.toFloat() || sliceH != height - topInset) return@Export null
+            val y0 = start + i * sliceH
+            val h = max(1, min(sliceH.toFloat(), end - y0).toInt())
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawColor(Color.WHITE)
+            drawPaper(c, y0, h, breaks = false)
+            c.translate(0f, -y0)
+            for (s in snapshot) if (visible(s, y0, h)) drawStroke(c, s)
+            b
         }
-        exportTop = topInset.toFloat()
-        exportBottom = bottom + 2 * margin
-        exportH = max(1, height - topInset)
-        return min(8, max(1, ceil((exportBottom - exportTop) / exportH).toInt()))
     }
 
-    /** Slice [i] as an image: paper, clip and all the writing. */
-    fun renderExport(i: Int): Bitmap {
-        val y0 = exportTop + i * exportH
-        val h = max(1, min(exportH.toFloat(), exportBottom - y0).toInt())
-        val b = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b)
-        c.drawColor(Color.WHITE)
-        drawPaper(c, y0, h, breaks = false)
-        c.translate(0f, -y0)
-        for (s in strokes) drawStroke(c, s)
-        return b
-    }
-
-    /** Clears what the fast pen drew on screen (e.g. under a window that was on top). */
     /**
      * Small picture of the note's top (cut-out and the start of the writing), [tw] pixels wide,
      * at most 4:3 tall, for the Notes list. Null before the first layout.
      */
     fun renderThumb(tw: Int): Bitmap? {
         if (width <= 0 || height <= 0 || tw <= 0) return null
-        prepareExport()
-        val h = min(min(exportH.toFloat(), exportBottom - exportTop), width * 4f / 3f).coerceAtLeast(1f)
+        val exportTop = topInset.toFloat()
+        val h = min(min(height - exportTop, writingBottom() - exportTop), width * 4f / 3f).coerceAtLeast(1f)
         val s = tw.toFloat() / width
         val b = Bitmap.createBitmap(tw, max(1, (h * s).toInt()), Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -260,7 +276,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         c.scale(s, s)
         drawPaper(c, exportTop, h.toInt(), breaks = false)
         c.translate(0f, -exportTop)
-        for (st in strokes) drawStroke(c, st)
+        for (st in strokes) if (visible(st, exportTop, h.toInt())) drawStroke(c, st)
         return b
     }
 
@@ -282,12 +298,9 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         c.drawPath(p, pen)
     }
 
-    private fun onScreen(s: FloatArray): Boolean {
-        val lo = scroll - 20
-        val hi = scroll + height + 20
-        var i = 1
-        while (i < s.size) { if (s[i] in lo..hi) return true; i += 2 }
-        return false
+    private fun visible(s: FloatArray, top: Float, h: Int): Boolean {
+        val r = boundsOf(s)
+        return r.top <= top + h + strokeWidthPx && r.bottom >= top - strokeWidthPx
     }
 
     /** Re-renders the visible strokes into the ink layer (after scrolling, erasing, undo…). */
@@ -297,12 +310,13 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         val c = inkCanvas ?: return
         c.save()
         c.translate(0f, -scroll)
-        for (s in strokes) if (onScreen(s)) drawStroke(c, s)
+        for (s in strokes) if (visible(s, scroll, height)) drawStroke(c, s)
         c.restore()
     }
 
     private fun addStroke(s: FloatArray) {
         strokes += s
+        onInkChanged?.invoke()
         inkCanvas?.let {
             it.save()
             it.translate(0f, -scroll)
@@ -314,7 +328,14 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
 
     private fun eraseAlong(pts: FloatArray) {
         val r2 = 20f * 20f
+        if (pts.size < 2) return
+        val area = RectF(pts[0], pts[1], pts[0], pts[1])
+        for (i in 2 until pts.size step 2) area.union(pts[i], pts[i + 1])
+        area.inset(-20f, -20f)
         val gone = strokes.removeAll { s ->
+            val box = boundsOf(s)
+            if (box.right < area.left || box.left > area.right ||
+                box.bottom < area.top || box.top > area.bottom) return@removeAll false
             var hit = false
             var i = 0
             outer@ while (i < pts.size - 1) {
@@ -327,9 +348,11 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
                 }
                 i += 2
             }
+            if (hit) bounds.remove(s)
             hit
         }
         if (gone) {
+            onInkChanged?.invoke()
             redrawInk()
             refreshScreen()
         }
@@ -337,14 +360,19 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
 
     fun undo() {
         if (strokes.isEmpty()) return
-        strokes.removeAt(strokes.size - 1)
+        bounds.remove(strokes.removeAt(strokes.size - 1))
+        onInkChanged?.invoke()
         redrawInk()
         refreshScreen()
     }
 
     /** Removes all writing and the extra pages. */
     fun clear() {
+        noteGeneration++
+        cur = null
+        bounds.clear()
         strokes.clear()
+        onInkChanged?.invoke()
         pages = 1
         scroll = 0f
         ensurePages()
@@ -359,7 +387,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
             try { h.setRawDrawingRenderEnabled(false) } catch (_: Throwable) {}
             invalidate()
             postDelayed({
-                try { if (resumed && !scrolling) h.setRawDrawingRenderEnabled(true) } catch (_: Throwable) {}
+                try { if (resumed && !scrolling && h === helper) h.setRawDrawingRenderEnabled(true) } catch (_: Throwable) {}
             }, 120)
         } else {
             invalidate()
@@ -431,13 +459,17 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
 
     private fun toLocal(list: TouchPointList): FloatArray {
         val pts = list.points ?: return FloatArray(0)
-        val out = ArrayList<Float>(pts.size * 2)
+        val out = FloatArray(pts.size * 2)
+        var i = 0
+        val left = offX
+        val top = offY
+        val offset = scroll
         for (p in pts) {
             if (p == null) continue
-            out += p.x - offX
-            out += p.y - offY + scroll
+            out[i++] = p.x - left
+            out[i++] = p.y - top + offset
         }
-        return out.toFloatArray()
+        return if (i == out.size) out else out.copyOf(i)
     }
 
     // The SDK can pass null points and calls these on its own thread: never let one throw.
@@ -447,8 +479,9 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint?) {}
         override fun onRawDrawingTouchPointListReceived(list: TouchPointList?) {
             try {
+                val generation = noteGeneration
                 val s = toLocal(list ?: return)
-                if (s.isNotEmpty()) post { if (resumed) addStroke(s) }
+                if (s.isNotEmpty()) post { if (resumed && generation == noteGeneration) addStroke(s) }
             } catch (_: Throwable) {
             }
         }
@@ -458,8 +491,9 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         override fun onRawErasingTouchPointMoveReceived(p: TouchPoint?) {}
         override fun onRawErasingTouchPointListReceived(list: TouchPointList?) {
             try {
+                val generation = noteGeneration
                 val s = toLocal(list ?: return)
-                if (s.isNotEmpty()) post { if (resumed) eraseAlong(s) }
+                if (s.isNotEmpty()) post { if (resumed && generation == noteGeneration) eraseAlong(s) }
             } catch (_: Throwable) {
             }
         }
@@ -499,7 +533,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
             h.openRawDrawing()
             try { h.setStrokeWidth(strokeWidthPx) } catch (_: Throwable) {}
             h.setRawDrawingRenderEnabled(true)
-            h.setRawDrawingEnabled(resumed)
+            h.setRawDrawingEnabled(resumed && !scrolling)
             sdk = true
         } catch (_: Throwable) {
             try { helper?.closeRawDrawing() } catch (_: Throwable) {}
@@ -520,7 +554,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
         try {
             h.setRawDrawingEnabled(false)
             h.setExcludeRect(excludes())
-            h.setRawDrawingEnabled(resumed)
+            h.setRawDrawingEnabled(resumed && !scrolling)
         } catch (_: Throwable) {
         }
     }
@@ -528,7 +562,10 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
     fun resumeDrawing() {
         resumed = true
         if (helper != null) store.penRunning = true
-        try { helper?.setRawDrawingEnabled(true) } catch (_: Throwable) {}
+        if (!scrolling) try {
+            helper?.setRawDrawingEnabled(true)
+            helper?.setRawDrawingRenderEnabled(true)
+        } catch (_: Throwable) {}
     }
 
     fun pauseDrawing() {
@@ -594,6 +631,7 @@ class InkView(ctx: Context, private val store: Store) : View(ctx) {
                 cur = null
                 if (c != null && !erasing) {
                     strokes += c.toFloatArray()
+                    onInkChanged?.invoke()
                     redrawInk()
                     invalidate()
                 }

@@ -6,13 +6,19 @@ A floating bubble for Onyx BOOX: tap it, cut out part of the screen, and write u
 2. **Tap the bubble**: screenshot → drag a box around what you need.
 3. **Note**: your cut-out on top, writing pages below. Swipe with a finger to scroll; reaching the end adds a new page. Fast Onyx pen; eraser end erases; Undo / Clear.
 4. **Template**: pick any PDF (lined, grid…) as the writing paper; every page uses it. It's copied into the app and remembered; multi-page PDFs let you choose the page.
-5. **Ask AI** sends two kinds of pictures to Float AI: the original cut-out, and your whole note (cut-out, paper and writing; one picture per screen of note). Float AI pastes them into the AI chosen in its Settings (Gemini or Claude) with the prompt chosen in its Settings → *Pictures shared to Float AI*, and sends it if that prompt sends automatically. Without Float AI you can pick any app to share to.
+5. **Ask AI** sends two kinds of pictures to Float AI: the original cut-out, and your whole note (cut-out, paper and writing; one picture per screen of note). Float AI pastes them into the AI chosen in its Settings (Gemini, Claude or ChatGPT with an updated Float AI) with the prompt chosen in its Settings → *Pictures shared to Float AI*, and sends it if that prompt sends automatically. Without Float AI you can pick any app to share to.
    **Quick AI** does the same in the background: Float AI's window stays closed (its bubble starts if it isn't running), the prompt is always sent, and the AI bubble shows ✓ with a preview when the answer is ready.
 6. **‹ Back** returns to the app you were in. Every note is saved; a new snip starts a new note. Hold the bubble to reopen the last one.
 7. Opening Snap Note goes straight to your latest note. The note's toolbar uses symbols (hold one to see its name): ← back to your app, ‹ / › older / newer note (with its position, e.g. 4 / 12), notes list, Ask AI (speech bubble "AI"), Quick AI (speech bubble with a bolt), undo, clear (eraser), template (lined page), fast pen (black when on), delete this note (bin, asks first; then the newer or older note opens), settings (gear).
 8. **Notes** (note toolbar, or *Saved notes* on the setup screen) lists all saved notes, newest first. Tap one to continue it. To delete: **Select** (or hold a note), tick them (or **Select all**), **Delete**.
 
 With Float AI running, Snap Note's fast pen leaves Float AI's bubble and answer note alone (pen taps reach them) and pauses while Float AI's window or crop screen is open.
+
+## BOOX improvements
+
+This branch keeps the same toolbar and gestures. Writing, erasing, undo and clear schedule a save after 1.5 seconds. Leaving a note queues any remaining edits immediately. Saves keep the original ink format. Scrolling and erasing skip unrelated strokes. Each AI share uses a separate set of images, so one question cannot overwrite the previous share while it is being read.
+
+For this branch, open **GitHub Actions → Build APK → Artifacts** to get the test build. The public release stays unchanged.
 
 ## Setup on the BOOX
 

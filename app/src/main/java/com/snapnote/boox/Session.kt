@@ -5,12 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
+import android.widget.Toast
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
@@ -88,33 +84,32 @@ object Session {
         return b
     }
 
-    /** Saved only while the note exists (a deleted note isn't brought back). */
+    // Only the main thread touches this map. A quick Prev → Next must see the latest
+    // writing even if a previous thumbnail or ink file is still being written.
+    private val pendingInk = mutableMapOf<String, List<FloatArray>>()
+
     fun saveInk(ctx: Context, id: String, strokes: List<FloatArray>) {
-        val d = dir(ctx, id)
-        if (!d.isDirectory) return
-        try {
-            val tmp = File(d, "ink.tmp")
-            DataOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { out ->
-                out.writeInt(strokes.size)
-                for (s in strokes) {
-                    out.writeInt(s.size)
-                    for (v in s) out.writeFloat(v)
-                }
+        val app = ctx.applicationContext
+        val d = dir(app, id)
+        // Completed strokes never change, only their membership in the list does.
+        val snapshot = ArrayList(strokes)
+        pendingInk[id] = snapshot
+        io.execute {
+            val ok = !d.isDirectory || InkFile.save(d, snapshot)
+            main.post {
+                if (pendingInk[id] !== snapshot) return@post
+                if (ok) pendingInk.remove(id)
+                else Toast.makeText(app, "Couldn’t save writing. Check free storage.", Toast.LENGTH_LONG).show()
             }
-            if (!tmp.renameTo(File(d, "ink.bin"))) tmp.delete()
-        } catch (_: Throwable) {
         }
     }
 
     fun loadInk(ctx: Context, id: String): List<FloatArray> {
-        val f = File(dir(ctx, id), "ink.bin")
-        if (!f.exists()) return emptyList()
+        pendingInk[id]?.let { return it }
         return try {
-            DataInputStream(BufferedInputStream(FileInputStream(f))).use { inp ->
-                val n = inp.readInt()
-                List(n) { FloatArray(inp.readInt()) { inp.readFloat() } }
-            }
-        } catch (_: Throwable) {
+            InkFile.load(dir(ctx, id))
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "Couldn’t read the saved writing.", Toast.LENGTH_LONG).show()
             emptyList()
         }
     }
@@ -132,6 +127,7 @@ object Session {
     fun delete(ctx: Context, ids: Collection<String>, done: () -> Unit) {
         val app = ctx.applicationContext
         val gone = ids.toSet()
+        for (id in gone) pendingInk.remove(id)
         if (clipId in gone) {
             clipId = null
             clip = null
@@ -146,7 +142,7 @@ object Session {
         if (!d.isDirectory) return
         try {
             val tmp = File(d, "$name.tmp")
-            FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            FileOutputStream(tmp).use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             if (!tmp.renameTo(File(d, name))) tmp.delete()
         } catch (_: Throwable) {
         }

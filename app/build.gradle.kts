@@ -50,6 +50,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // Onyx BOOX pen SDK: same low-latency pen as the built-in Notes app.
     // Versions and exclusions known to work on current BOOX firmware (same as the Notable app).
     implementation("com.onyx.android.sdk:onyxsdk-device:1.3.7") {

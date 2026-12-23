@@ -57,6 +57,8 @@ class NoteActivity : Activity() {
     private var tplLoad = 0
     private val lastInk = Rect()
     private val lastBar = Rect()
+    private var dirty = false
+    private val autosave = Runnable { save() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +75,13 @@ class NoteActivity : Activity() {
         ink = InkView(this, store)
         ink.clip = Session.loadClip(this, id)
         ink.setStrokes(Session.loadInk(this, id))
+        ink.onInkChanged = {
+            // Schedule from the first change, so continuous writing also gets checkpoints.
+            if (!dirty && !gone) {
+                dirty = true
+                main.postDelayed(autosave, 1500)
+            }
+        }
 
         tplButton = iconButton(Icon.Kind.TEMPLATE, templateLabel()) { templateMenu() }
         // Fast pen = Onyx SDK. If it ever crashes, the app switches it off; this turns it back on.
@@ -237,50 +246,79 @@ class NoteActivity : Activity() {
 
     // ---------- Ask AI: send the cut-out and the whole note to Float AI ----------
 
+    private var exporting = false
+
     /** [quick]: Float AI asks in the background instead of opening its window. */
     private fun askAi(quick: Boolean) {
-        val clip = Session.loadClip(this, noteId)
-        val slices = if (ink.strokes.isEmpty()) 0 else ink.prepareExport()
-        if (clip == null && slices == 0) {
+        if (exporting || gone) return
+        val id = noteId
+        val clip = Session.loadClip(this, id)
+        val export = ink.prepareExport()
+        if (clip == null && export == null) {
             Toast.makeText(this, "Nothing to send yet", Toast.LENGTH_SHORT).show()
             return
         }
+        exporting = true
         save()
         Toast.makeText(this, if (quick) "Asking Float AI in the background…" else "Sending to Float AI…", Toast.LENGTH_SHORT).show()
         val dir = ShareProvider.dir(this)
         val files = ArrayList<File>()
+        // A previous receiver may still be reading. Never reuse a URI for a different note.
+        val prefix = java.util.UUID.randomUUID().toString() + "-"
+        fun abort() {
+            exporting = false
+            bg { files.forEach { it.delete() } }
+            if (!isDestroyed && !isFinishing) {
+                Toast.makeText(this, "Note export interrupted. Nothing sent.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        fun next(i: Int) {
+            if (isDestroyed || isFinishing || gone || noteId != id) {
+                abort()
+                return
+            }
+            if (export == null || i >= export.count) {
+                exporting = false
+                send(files, quick)
+                return
+            }
+            val bitmap = try { export.render(i) } catch (_: Throwable) { null }
+            if (bitmap == null) {
+                abort()
+                return
+            }
+            bg {
+                val name = "note" + (if (export.count > 1) "-part" + (i + 1) else "") + ".png"
+                val file = File(dir, prefix + (i + 2) + "-" + name)
+                val ok = savePng(bitmap, file)
+                bitmap.recycle()
+                main.post {
+                    if (ok) { files.add(file); next(i + 1) } else abort()
+                }
+            }
+        }
         bg {
-            dir.listFiles()?.forEach { it.delete() }
-            // 1: the cut-out as it was snipped.
-            if (clip != null) savePng(clip, File(dir, "1-snip.png"))?.let { files += it }
-            main.post { exportSlice(0, slices, dir, files, quick) }
+            val cutoff = System.currentTimeMillis() - 30 * 60 * 1000L
+            dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+            val file = File(dir, prefix + "1-snip.png")
+            val ok = clip == null || savePng(clip, file)
+            main.post {
+                if (ok) {
+                    if (clip != null) files.add(file)
+                    next(0)
+                } else abort()
+            }
         }
     }
 
-    /** 2, 3…: the note (cut-out, paper and writing), one image per screen, made one at a time. */
-    private fun exportSlice(i: Int, n: Int, dir: File, files: ArrayList<File>, quick: Boolean) {
-        if (isDestroyed) return
-        if (i >= n) {
-            send(files, quick)
-            return
+    private fun savePng(b: Bitmap, f: File): Boolean {
+        val ok = try {
+            FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } catch (_: Throwable) {
+            false
         }
-        val b = try { ink.renderExport(i) } catch (_: Throwable) { null }
-        if (b == null) {
-            send(files, quick)
-            return
-        }
-        bg {
-            savePng(b, File(dir, "${i + 2}-note${if (n > 1) "-part${i + 1}" else ""}.png"))?.let { files += it }
-            b.recycle()
-            main.post { exportSlice(i + 1, n, dir, files, quick) }
-        }
-    }
-
-    private fun savePng(b: Bitmap, f: File): File? = try {
-        FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        f
-    } catch (_: Throwable) {
-        null
+        if (!ok) f.delete()
+        return ok
     }
 
     private fun send(files: List<File>, quick: Boolean) {
@@ -322,7 +360,9 @@ class NoteActivity : Activity() {
     // ---------- leaving ----------
 
     private fun save() {
-        if (!gone) Session.saveInk(this, noteId, ink.strokes)
+        main.removeCallbacks(autosave)
+        if (dirty && !gone) Session.saveInk(this, noteId, ink.strokes)
+        dirty = false
     }
 
     /** Thumbnail for the Notes list. */
@@ -374,6 +414,8 @@ class NoteActivity : Activity() {
                 val (notes, i) = position()
                 val show = notes.getOrNull(i + 1)?.id ?: notes.getOrNull(i - 1)?.id
                 val old = noteId
+                main.removeCallbacks(autosave)
+                dirty = false
                 gone = true // nothing more is saved into it
                 Session.delete(this, listOf(old)) {
                     if (isDestroyed) return@delete
@@ -509,6 +551,7 @@ class NoteActivity : Activity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(autosave)
         exec.shutdown()
         super.onDestroy()
     }

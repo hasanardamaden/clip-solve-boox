@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.SharedMemory
+import java.util.concurrent.Executors
 
 /**
  * Screenshots from Capture Core (when it's installed): one screen-capture permission shared by
@@ -39,10 +40,11 @@ object CoreClient {
     ) {
         var askedConsent = false
         var retried = false
-        var sinceNow = since
+        var decoding = false
         var delayNow = delay
     }
 
+    private val decoder = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var app: Context
     private var service: Messenger? = null
@@ -75,6 +77,7 @@ object CoreClient {
         try { app.unbindService(conn) } catch (_: Throwable) {}
         for (id in jobs.keys.toList()) {
             val j = jobs[id] ?: continue
+            if (j.decoding) continue
             if (j.retried) finish(id, null, "gone") else {
                 j.retried = true
                 j.askedConsent = false
@@ -130,13 +133,14 @@ object CoreClient {
     private fun request(id: Int) {
         val job = jobs[id] ?: return
         withService { m ->
+            if (jobs[id] !== job) return@withService
             if (m == null) {
                 finish(id, null, "nocore")
                 return@withService
             }
             val msg = Message.obtain(null, MSG_CAPTURE, id, 0)
             msg.data = Bundle().apply {
-                putLong("since", job.sinceNow)
+                putLong("since", job.since)
                 putLong("delay", job.delayNow)
             }
             msg.replyTo = incoming
@@ -150,25 +154,36 @@ object CoreClient {
 
     private fun onReply(m: Message) {
         val id = m.arg1
-        val job = jobs[id] ?: return
+        val job = jobs[id]
         val d = m.data
         d.classLoader = SharedMemory::class.java.classLoader
+        if (m.what == MSG_RESULT && d.getBoolean("ok")) {
+            @Suppress("DEPRECATION")
+            val mem: SharedMemory? = d.getParcelable("mem")
+            if (job == null || job.decoding) {
+                mem?.close()
+                return
+            }
+            if (mem == null) return finish(id, null, "failed")
+            job.decoding = true
+            decoder.execute {
+                val bmp = toBitmap(mem, d.getInt("w"), d.getInt("h"))
+                main.post { finish(id, bmp, if (bmp == null) "failed" else null) }
+            }
+            return
+        }
+        if (job == null || job.decoding) return
         when (m.what) {
             MSG_RESULT -> {
-                if (d.getBoolean("ok")) {
-                    val bmp = toBitmap(d)
-                    finish(id, bmp, if (bmp == null) "failed" else null)
-                } else {
-                    when (val err = d.getString("error")) {
-                        "consent" -> if (!job.askedConsent) askConsent(id) else finish(id, null, "refused")
-                        else -> finish(id, null, err ?: "failed")
-                    }
+                when (val err = d.getString("error")) {
+                    "consent" -> if (!job.askedConsent) askConsent(id) else finish(id, null, "refused")
+                    else -> finish(id, null, err ?: "failed")
                 }
             }
             MSG_READY -> {
                 if (d.getBoolean("ok")) {
                     // Capture just started: wait until the question has left the screen.
-                    job.sinceNow = android.os.SystemClock.uptimeMillis()
+                    // Keep the original cutoff. The first new frame can arrive before MSG_READY.
                     job.delayNow = 700
                     request(id)
                 } else {
@@ -192,6 +207,7 @@ object CoreClient {
             return
         }
         withService { m ->
+            if (jobs[id] !== job) return@withService
             if (m == null) {
                 finish(id, null, "nocore")
                 return@withService
@@ -202,20 +218,16 @@ object CoreClient {
         }
     }
 
-    private fun toBitmap(d: Bundle): Bitmap? = try {
-        val w = d.getInt("w")
-        val h = d.getInt("h")
-        @Suppress("DEPRECATION")
-        val mem: SharedMemory? = d.getParcelable("mem")
-        if (mem == null || w <= 0 || h <= 0) {
-            null
-        } else {
+    /** Copy large BOOX frames off the UI thread. Always release the map and descriptor. */
+    private fun toBitmap(mem: SharedMemory, w: Int, h: Int): Bitmap? = try {
+        mem.use {
+            require(w > 0 && h > 0 && w.toLong() * h <= mem.size / 4)
             val buf = mem.mapReadOnly()
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            bmp.copyPixelsFromBuffer(buf)
-            SharedMemory.unmap(buf)
-            mem.close()
-            bmp
+            try {
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(buf) }
+            } finally {
+                SharedMemory.unmap(buf)
+            }
         }
     } catch (_: Throwable) {
         null
